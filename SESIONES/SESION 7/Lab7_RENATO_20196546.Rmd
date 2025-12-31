@@ -1,0 +1,407 @@
+---
+title: "Lab7"
+author: "Renato Huamani"
+date: "2025-10-01"
+output: html_document
+---
+
+## R Setup
+
+```{r}
+
+## Install and/or load all required R Packages
+
+# This code block ensures that all the necessary packages are installed and loaded before proceeding with further analysis.
+# It checks each package individually; if the package is not found, it installs and then loads the package.
+
+if(!require("tidyverse")) {install.packages("tidyverse"); library("tidyverse")} # A collection of R packages designed for data science
+if(!require("readxl")) {install.packages("readxl"); library("readxl")} 
+
+
+```
+
+## Business Case: CLV Analysis for an Online Fitness Platform
+
+```{r}
+library(readxl)
+fitness_data <- read_excel("fitness_data.xlsx")
+fitness_data$start_date <- as.Date(fitness_data$start_date)
+fitness_data$end_date <- as.Date(fitness_data$end_date)
+fitness_data$churn_date <- as.Date(fitness_data$churn_date)
+
+fitness_data
+```
+
+
+
+```{r}
+str(fitness_data)
+```
+
+## Task 1. Compute and Explore Tenure (3 points)
+
+Goal: Derive each customer’s tenure in months and explore how tenure varies across churn status.
+
+
+```{r}
+# 1. Compute tenure in months (rounding up partial months)
+fitness_data <- fitness_data %>%
+  mutate(
+    tenure_months = ceiling(as.numeric(difftime(end_date, start_date, units = "days")) / 30)
+  )
+
+# 2. Visualize the distribution of tenure
+# Histogram (overall distribution)
+ggplot(fitness_data, aes(x = tenure_months)) +
+  geom_histogram(binwidth = 3, fill = "steelblue", color = "white") +
+  labs(title = "Distribution of Customer Tenure (months)",
+       x = "Tenure (months)",
+       y = "Number of customers")
+
+# Boxplot by churn status
+ggplot(fitness_data, aes(x = factor(is_churned), y = tenure_months, fill = factor(is_churned))) +
+  geom_boxplot() +
+  labs(title = "Tenure Distribution by Churn Status",
+       x = "Churn Status (0 = Active, 1 = Churned)",
+       y = "Tenure (months)") +
+  scale_fill_manual(values = c("skyblue", "tomato"))
+
+# 3. Interpretation of results
+# a) Overall tenure summary
+tenure_summary <- fitness_data %>%
+  summarise(
+    min_tenure = min(tenure_months, na.rm = TRUE),
+    max_tenure = max(tenure_months, na.rm = TRUE),
+    avg_tenure = mean(tenure_months, na.rm = TRUE)
+  )
+
+print(tenure_summary)
+
+# b) Tenure by churn status
+tenure_by_status <- fitness_data %>%
+  group_by(is_churned) %>%
+  summarise(
+    n_customers = n(),
+    avg_tenure  = mean(tenure_months, na.rm = TRUE)
+  )
+
+print(tenure_by_status)
+
+
+
+```
+
+minimum tenure: 1 month
+
+maximum tenure: 57 months
+
+average tenure: 28.7 months
+
+of the 600 customers 288 have not churned (active) and 312 have. 
+
+the average tenure of active customers is ~45 months while those who churn average only 13.6 months this shows that customers who churn do so much earlier while those who remain active maintain their subscription for a longer period. 
+
+this shows a clear relationship between churn status and subscription duration (customers with longer tenure tend to remain active while those with shorter tenure are more likely to abandon)
+
+
+
+## Task 2. Compute Historical CLV (5 points)
+Goal: Compute customer-level CLV two ways, examine distributions, and compare insights.
+
+
+```{r}
+# 1. Nominal (undiscounted) CLV
+fitness_data <- fitness_data %>%
+  mutate(
+    clv_nominal = tenure_months * monthly_fee
+  )
+
+# Distribution of nominal CLV
+ggplot(fitness_data, aes(x = clv_nominal)) +
+  geom_histogram(binwidth = 100, fill = "steelblue", color = "white") +
+  labs(title = "Distribution of Nominal CLV (Undiscounted)",
+       x = "Nominal CLV",
+       y = "Number of Customers")
+
+# Summary stats for nominal CLV
+summary_nominal <- fitness_data %>%
+  summarise(
+    mean_nominal = mean(clv_nominal, na.rm = TRUE),
+    median_nominal = median(clv_nominal, na.rm = TRUE)
+  )
+print(summary_nominal)
+
+# 2. Discounted CLV (1% monthly discount rate)
+r_month <- 0.01
+
+fitness_data <- fitness_data %>%
+  mutate(
+    clv_discounted = monthly_fee * (1 - (1 + r_month)^(-tenure_months)) / r_month
+  )
+
+# Distribution of discounted CLV
+ggplot(fitness_data, aes(x = clv_discounted)) +
+  geom_histogram(binwidth = 100, fill = "tomato", color = "white") +
+  labs(title = "Distribution of Discounted CLV (1% monthly rate)",
+       x = "Discounted CLV",
+       y = "Number of Customers")
+
+# Summary stats for discounted CLV
+summary_discounted <- fitness_data %>%
+  summarise(
+    mean_discounted = mean(clv_discounted, na.rm = TRUE),
+    median_discounted = median(clv_discounted, na.rm = TRUE)
+  )
+print(summary_discounted)
+
+# 3. CLV by churn status
+clv_by_churn <- fitness_data %>%
+  group_by(is_churned) %>%
+  summarise(
+    mean_nominal = mean(clv_nominal, na.rm = TRUE),
+    median_nominal = median(clv_nominal, na.rm = TRUE),
+    mean_discounted = mean(clv_discounted, na.rm = TRUE),
+    median_discounted = median(clv_discounted, na.rm = TRUE),
+    n_customers = n()
+  )
+print(clv_by_churn)
+```
+(1 point) Summarize and comment on the distribution of the undiscounted CLV:
+
+The nominal CLV distribution is rightskewed.
+this shows that the customer base is dominated by many low to medium value customers while a small group of customers represents high value customers (applies the pareto principle : a minority of customers generates a large portion of the revenue)
+
+
+(2 points) Summarize and compare its distribution to the nominal one.
+
+the discounted CLV distribution keeps the same rightskewed shape as the nominal one 
+but with systematically lower values. 
+the mean decreased from 1371 (nominal) to 1133 (discounted), and the median from 1140 to 988. 
+this reduction is stronger for long tenure customers since their future revenues are more heavily discounted discounted CLV is always lower but more realistic as it reflects the time value of money and avoids overestimating very longterm customers.
+
+(2 points) Compute by churn status (Churned vs. Not churned).
+
+Not churned (active customers):
+
+mean nominal CLV = 2155
+
+median nominal CLV = 2032
+
+mean discounted CLV = 1722
+
+median discounted CLV = 1653
+
+Churned customers:
+
+mean nominal CLV = 646
+
+median nominal CLV = 600
+
+mean discounted CLV = 590
+
+median discounted CLV = 546
+
+active customers contribute over three times more value on average than churned ones (both in nominal and discounted terms)
+
+the discounted values are slightly lower but the overall pattern is consistent: retained customers are significantly more valuable
+
+## Task 3. Pareto Plot: Customer CLV Ranking (2 points)
+
+Objective: Visualize how customer value is distributed across the customer base and identify whether a small number of customers account for a large share of value (Pareto principle).
+
+
+```{r}
+# 1. Rank customers by discounted CLV (highest to lowest)
+pareto_data <- fitness_data %>%
+  arrange(desc(clv_discounted)) %>%
+  mutate(
+    rank = row_number(),
+    cum_value = cumsum(clv_discounted),
+    cum_share = cum_value / sum(clv_discounted),
+    customer_share = rank / n()
+  )
+
+# 2. Plot Pareto curve
+ggplot(pareto_data, aes(x = customer_share, y = cum_share)) +
+  geom_line(color = "blue", size = 1) +
+  geom_area(data = pareto_data %>% filter(customer_share <= 0.2),
+            aes(x = customer_share, y = cum_share), fill = "orange", alpha = 0.4) +
+  labs(title = "Pareto Curve: Customer CLV Distribution",
+       x = "Share of Customers",
+       y = "Cumulative Share of CLV") +
+  theme_minimal()
+
+# 3. Compute CLV share captured by the top 20% of customers
+top20_share <- pareto_data %>%
+  filter(customer_share <= 0.2) %>%
+  summarise(top20_CLV_share = max(cum_share)) %>%
+  pull(top20_CLV_share)
+
+print(paste0("Top 20% of customers capture ~", round(top20_share*100, 1), "% of total CLV"))
+```
+
+
+the Pareto curve shows that customer value is moderately concentrated. 
+the top 20% of customers account for about 40.8% of total CLV which is less extreme than the classic 80/20 rule but still shows that a small group of customers generates a disproportionately high share of value. 
+
+this suggests that while customer value is not as well concentrated as in some other industries focusing retention and loyalty on this top segment could significantly impact on overall revenues
+
+
+
+## Task 4. Segment Customers by CLV (5 points)
+
+Objective: Group customers into tiers based on their discounted CLV and compare segment characteristics to draw managerial insights.
+
+
+```{r}
+# 1. Divide customers into quartiles by discounted CLV
+fitness_data <- fitness_data %>%
+  mutate(
+    clv_segment = ntile(clv_discounted, 4),   # 1 = lowest, 4 = highest
+    clv_segment = factor(clv_segment,
+                         levels = 1:4,
+                         labels = c("Low Value", "Mid-Low Value", "Mid-High Value", "High Value"))
+  )
+
+# 2. Boxplot of CLV across segments
+ggplot(fitness_data, aes(x = clv_segment, y = clv_discounted, fill = clv_segment)) +
+  geom_boxplot() +
+  labs(title = "Customer Segments by Discounted CLV",
+       x = "Customer Segment",
+       y = "Discounted CLV") +
+  scale_fill_brewer(palette = "Set2") +
+  theme_minimal()
+
+# 3. Summary table for each segment
+summary_segments <- fitness_data %>%
+  group_by(clv_segment) %>%
+  summarise(
+    n_customers = n(),
+    mean_CLV = mean(clv_discounted, na.rm = TRUE),
+    median_CLV = median(clv_discounted, na.rm = TRUE),
+    avg_tenure = mean(tenure_months, na.rm = TRUE),
+    churn_rate = mean(is_churned, na.rm = TRUE),
+    avg_monthly_fee = mean(monthly_fee, na.rm = TRUE)
+  )
+
+print(summary_segments)
+
+
+
+```
+
+(2 points) What does the boxplot show about the spread of CLV within and across segments?
+
+
+the boxplot shows a clear separation of CLV across the four quartile based segments.
+
+Across segments: 
+
+CLV increases consistently from low value to high value, confirming that the quartiles capture distinct customer groups.
+
+Within segments: 
+The spread (IQR) is relatively small for low and mid-low groups but much larger for the high value group, indicating higher variability among top customers
+
+The presence of long whiskers in the high value segment suggests the existence of outliers or super customers who generate disproportionately high CLV
+
+(2 points) How do tenure, churn, and monthly fees differ across segments?
+
+across CLV segments, there are clear differences (customer behavior):
+
+tenure: increases steadily from an average of 7.9 months (low value) to 46.9 months (high value) showing that higher-value customers tend to stay subscribed much longer.
+
+churn rate: drops sharply across segments, from 100% churn in low value down to only 2% churn in high value confirming that long-term high-CLV customers are much more loyal.
+
+monthly fee: also rises with CLV indicating that higher-value customers not only stay longer but also pay more per month on average.
+
+
+(1 point) Which segment should the company focus on for retention, upselling, or low-cost engagement?
+
+retention: the company should focus on the high value segment since these customers generate the most revenue stay longer and have the lowest churn rate.
+
+upselling: the mid-High value segment is ideal as these customers already show good tenure and moderate churn but could be encouraged to increase spending.
+
+low cost engagement: the low value segment should only receive automated or low-cost actions because they churn quickly and contribute little overall CLV.
+
+
+## Task 5. Compute Aggregated CLV (ARPU-based) (5 points)
+
+Objective: Use subscription-level aggregates to estimate CLV three ways and compare them.
+
+
+
+```{r}
+# 1. ARPU (Average Revenue Per User, per month)
+ARPU <- mean(fitness_data$monthly_fee, na.rm = TRUE)
+
+# 2. Expected Tenure (average number of months subscribed)
+expected_tenure <- mean(fitness_data$tenure_months, na.rm = TRUE)
+
+# 3. Churn Rate
+overall_churn <- mean(fitness_data$is_churned, na.rm = TRUE)
+
+# Convert to monthly churn proxy
+# (approximation: churn rate / avg tenure)
+monthly_churn <- overall_churn / expected_tenure
+
+# 4. CLV by methods
+# (a) Based on expected tenure
+CLV_tenure <- ARPU * expected_tenure
+
+# (b) Based on churn (geometric survival)
+CLV_churn <- ARPU / monthly_churn
+
+# (c) Discounted CLV (with r = 0.01 monthly discount)
+r <- 0.01
+CLV_discounted <- ARPU / (monthly_churn + r)
+
+# 5. Print results
+results <- data.frame(
+  ARPU = ARPU,
+  Expected_Tenure = expected_tenure,
+  Overall_Churn = overall_churn,
+  Monthly_Churn = monthly_churn,
+  CLV_Tenure = CLV_tenure,
+  CLV_Churn = CLV_churn,
+  CLV_Discounted = CLV_discounted
+)
+
+print(results)
+
+```
+
+ARPU (Average Revenue Per User): ~47.6
+
+Expected Tenure: ~28.7 months
+
+Overall Churn: 52% canceled.
+
+Monthly Churn (proxy): ~0.018 (1.8% per month)
+
+CLV_Tenure: ~1366
+
+CLV_Churn: ~2626
+
+CLV_Discounted (1% per month): ~1693
+
+CLV_Churn > CLV_Tenure
+
+the churn based method assumes that each month there is a fixed probability of cancellation (this extends the expected life more than simply averaging tenure) so the estimated CLV per churn (2626) is almost double the CLV per tenure (1366).
+
+CLV_Discounted < CLV_Tenure
+
+by applying a discount rate (1% per month) future revenues are reduced in present value this makes the discounted CLV (1693) lower than the CLV per churn and closer to the CLV per tenure showing a more realistic estimate.
+
+
+
+
+
+
+
+
+
+
+
+
+
+

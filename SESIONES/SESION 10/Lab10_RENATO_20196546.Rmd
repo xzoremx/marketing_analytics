@@ -1,0 +1,254 @@
+---
+title: "Lab10"
+author: "Renato Huamani"
+date: "2025-10-29"
+output: html_document
+---
+
+
+## R Setup
+
+
+```{r}
+# Load necessary packages
+library(readxl)
+library(tidyverse)
+library(survival)
+library(survminer)
+
+```
+
+## Survival Analysis of Customer Churn
+
+
+```{r}
+# Read in the Excel dataset
+churn_data <- read_excel("churn_segment_data.xlsx")
+churn_data <- churn_data %>%
+  mutate(
+    churned = as.numeric(churned == 1)
+  )
+# View first few rows
+head(churn_data)
+
+
+```
+
+## (4 points) Task 1. Exploratory Analysis
+
+```{r}
+# --- Total number and proportion of abandoned customers ---
+total_churn_summary <- churn_data %>%
+  summarise(
+    total_customers = n(),
+    churned_customers = sum(churned),
+    churn_rate = mean(churned)
+  )
+total_churn_summary
+
+```
+
+
+```{r}
+# --- Abandonment rate by segment (number and proportion) ---
+library(dplyr)
+
+churn_by_segment <- churn_data %>%
+  group_by(segment) %>%
+  summarise(
+    customers = n(),
+    churned = sum(churned, na.rm = TRUE),
+    churn_rate = sum(churned, na.rm = TRUE) / n()   
+  )
+
+churn_by_segment
+
+```
+
+
+
+```{r}
+library(ggplot2)
+
+# --- Plot ---
+ggplot(churn_by_segment, aes(x = segment, y = churn_rate, fill = segment)) +
+  geom_col(width = 0.6) +
+  geom_text(aes(label = scales::percent(churn_rate, accuracy = 0.1)),
+            vjust = -0.5, size = 4) +
+  labs(title = "Churn Rate by Customer Segment",
+       x = "Segment",
+       y = "Churn Rate (%)") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+
+```
+
+**what is the number and proportion of churned customers in the dataset?**
+the total of customers is 500 348 have churned (churn rate of 69.6% ,probably customer retention problems)
+
+**What is the difference in churn pattern (number and proportion) between segments?**
+the basic segment has 239 customers which 171 churned (71.5%),
+the premium segment has 261 customers which 177 churned (67.8%).
+
+customers on the basic plan are more likely to unsubscribe than premium users.
+
+
+## (1 point) Task 2. Create the Survival Object
+
+
+```{r}
+library(survival)
+
+surv_object <- Surv(time = churn_data$tenure_months,
+                    event = churn_data$churned)
+
+head(surv_object)
+
+
+```
+Good enough.
+
+
+## (5 points) Task 3. Estimate and Plot Kaplan–Meier Survival Curves
+
+
+```{r}
+# Fit Kaplan–Meier model
+library(survival)
+library(ggplot2)
+
+km_fit <- survfit(surv_object ~ 1, data = churn_data)
+
+# Extract data manually
+km_df <- data.frame(
+  time = km_fit$time,
+  surv = km_fit$surv,
+  upper = km_fit$upper,
+  lower = km_fit$lower
+)
+
+# ggplot2
+ggplot(km_df, aes(x = time, y = surv)) +
+  geom_line(color = "#E64B35", size = 1.2) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.2, fill = "#E64B35") +
+  labs(title = "Kaplan–Meier Survival Curve for All Customers",
+       x = "Tenure (months)",
+       y = "Probability of Remaining Active") +
+  theme_minimal()
+
+```
+the Kaplan–Meier survival curve starts at 1.0 (100% of customers are active at the beginning of observation)
+
+the curve shows a steep drop in the first months meaning many customers churn early.
+
+```{r}
+median_time_manual <- km_df$time[min(which(km_df$surv <= 0.5))]
+median_time_manual
+```
+the median survival time is 13.76 months meaning that 50% of customers churn within that time
+
+the decline becomes more gradual showing that the remaining customers tend to stay longer and are more loyal.
+
+
+## (5 points) Task 4. Compare Survival Curves by Customer Segment
+
+```{r}
+library(survival)
+
+km_segment <- survfit(Surv(tenure_months, churned) ~ segment, data = churn_data)
+
+resumen_df <- as.data.frame(summary(km_segment)$table)
+head(resumen_df, n = 10)
+```
+
+
+```{r}
+km_segment_df <- data.frame(
+  time = km_segment$time,
+  surv = km_segment$surv,
+  strata = rep(names(km_segment$strata), km_segment$strata)
+)
+
+library(ggplot2)
+
+ggplot(km_segment_df, aes(x = time, y = surv, color = strata)) +
+  geom_line(size = 1.2) +
+  labs(title = "Kaplan–Meier Survival Curves by Customer Segment",
+       x = "Tenure (months)",
+       y = "Probability of Remaining Active",
+       color = "Segment") +
+  theme_minimal() +
+  theme(legend.position = "top")
+
+```
+
+The Kaplan–Meier analysis by segment shows that premium customers have much slower churn rate than basic ones.
+
+
+```{r}
+median_by_segment <- summary(km_segment)$table[, "median"]
+median_by_segment
+
+```
+median survival: basic = 7.7 m, premium = 20.8 m.
+
+the basic curve is steeper showing faster churn and lower retention.
+
+the premium curve declines more gradually showing stronger loyalty.
+
+
+```{r}
+survdiff(Surv(tenure_months, churned) ~ segment, data = churn_data)
+
+```
+
+The logrank test confirms a significant difference (pvalue < 0.05) between segments (segment membership affects churn)
+
+
+## (5 points) Task 5. Fit a Cox Proportional Hazards Model
+
+```{r}
+
+library(survival)
+
+cox_model <- coxph(Surv(tenure_months, churned) ~ segment, data = churn_data)
+
+summary(cox_model)
+
+```
+**Hazard Ratio (exp(coef))**
+premium  0.3034
+basic 1 (reference)
+
+The hazard ratio of 0.3034 means premium customers churn about 70 % less often than basic customers at any time.
+
+**Statistical Significance (p-value)**
+
+p=<2e-16 -> the effect of customer segment on churn is significant.
+
+so there is strong evidence that segment membership affects churn risk
+
+**Model Concordance**
+
+concordance = 0.636 -> the model differentiates which customers churn earlier 63% of the time.
+
+its an acceptable predictive ability.
+
+**Business Insight**
+
+basic customers are the high risk group and premium customers are more loyal.
+
+**What retention actions could the business take based on these results?**
+
+retention programs on basic users especially during their first 8 months and exclusive benefits for premium users to preserve loyalty 
+
+
+
+
+
+
+
+
+
+

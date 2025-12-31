@@ -1,0 +1,411 @@
+---
+title: "Lab 2"
+author: "Renato Huamani"
+date: "2025-08-27"
+output: html_document
+---
+
+## Load Libraries
+
+Installing libraries.
+
+```{r}
+# ============================================================
+# R Setup: Install & Load Required Packages
+# ============================================================
+
+# Function to install (if needed) and load multiple R packages
+ipak <- function(pkg){
+  new.pkg <- pkg[!(pkg %in% installed.packages()[, "Package"])]
+  if (length(new.pkg)) {
+    install.packages(
+      new.pkg, 
+      dependencies = TRUE, 
+      repos = "https://cran.rstudio.com"
+    )
+  }
+  sapply(pkg, function(x) {
+    suppressPackageStartupMessages(
+      library(x, character.only = TRUE)
+    )
+  })
+}
+
+# ------------------------------------------------------------
+# List of required packages
+# ------------------------------------------------------------
+packages <- c(
+  # Core tidyverse for data wrangling & plotting
+  "tidyverse",
+  
+  # Utilities
+  "janitor",      # Clean column names, tabulations
+  "lubridate",    # Parse and manipulate dates
+  "scales",       # Formatting (percent, currency, etc.)
+  "corrplot"      # Correlation heatmaps
+)
+
+# ------------------------------------------------------------
+# Install & Load
+# ------------------------------------------------------------
+ipak(packages)
+```
+
+## Storyline & Learning Goals
+
+Loading data.
+
+```{r}
+# Data
+ecomm.df <- read.csv("https://goo.gl/hzRyFd")  %>% clean_names()
+
+# Minimal cleaning for this assignment
+ecomm.df <- ecomm.df %>% 
+  mutate(
+    # Make missing categories explicit (so we see them in charts)
+    gender  = if_else(is.na(gender) | gender == "", "Missing", gender),
+    profile = if_else(profile == "0", "Unknown", profile),
+    # Conservative numeric pageviews (already used earlier in class)
+    behav_pageviews_int = case_when(
+      behav_pageviews == "0" ~ 0,
+      behav_pageviews == "1" ~ 1,
+      behav_pageviews == "2 to 3" ~ 2,
+      behav_pageviews == "4 to 6" ~ 4,
+      behav_pageviews == "7 to 9" ~ 7,
+      behav_pageviews == "10+" ~ 10,
+      TRUE ~ NA_real_
+    )
+  )
+
+glimpse(ecomm.df)
+```
+
+## Task 1. Visitor Origins
+
+In this task, we aim to answer the following questions: Which countries generate the most traffic? Are there emerging regions beyond the U.S.A.?
+
+```{r country_freq, message=FALSE, warning=FALSE}
+# Frequency table of users by country
+country_freq <- ecomm.df %>% 
+  count(country, sort = TRUE)
+
+head(country_freq, 15)
+```
+As we can see in this frequency table, the United States has the highest number of visitors with 1361, followed by Canada (62), Australia (50), and the UK (31).
+
+The following bar chart displays the Top 10 countries with the highest number of visitors.
+
+```{r}
+# Select the 10 countries with the highest number of visitors
+top10_countries <- country_freq %>% 
+  slice_max(n, n = 10)
+
+# Plot horizontal bar chart of Top 10
+ggplot(top10_countries, aes(x = reorder(country, n), y = n)) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(title = "Top 10 Countries by Visitors",
+       x = "Country",
+       y = "Number of Visitors")
+```
+
+
+
+The bar chart shows that the United States dominates visitor traffic, far exceeding all other countries. Canada, Australia, and the United Kingdom follow at much lower levels, while India and South Africa appear as smaller but emerging markets. This suggest that the website is beginning to attract a more global audience beyond north america.
+
+## Task 2. Visit Frequency and Variability
+
+In this task, we're going to use behavior_num_visits grouped by country.
+To avoid noise, we filtered out only countries with more than 10 users.
+
+```{r}
+# Compute average and standard deviation of visits by country
+visit_stats <- ecomm.df %>%
+  group_by(country) %>%
+  summarise(
+    users = n(),
+    avg_visits = mean(behav_num_visits, na.rm = TRUE),
+    sd_visits  = sd(behav_num_visits, na.rm = TRUE)
+  ) %>%
+  filter(users > 10) %>%   # focus on countries with >10 users
+  arrange(desc(avg_visits))
+
+head(visit_stats, 10)
+```
+We see that all countries have an average visit rate greater than 1.
+On the one hand, we see that the USA has a high variability in visits, with a standard deviation close to 3.5. This could mean that there's a big mix of casual and very frequent visitors.
+Canada does not have as high a variability as the USA, which would indicate that its visitors are more casual and homogeneous.
+Meanwhile, India, Australia, and the UK have standard deviations below 1, meaning that their average visits are relatively stable and most users do not deviate much from the mean.
+
+We can graph average vs variability to compare countries:
+
+```{r}
+# Scatter plot: avg vs sd visits
+ggplot(visit_stats, aes(x = avg_visits, y = sd_visits, label = country)) +
+  geom_point(color = "steelblue", size = 3) +
+  geom_text(vjust = -0.5, size = 3) +
+  labs(
+    title = "Average vs Variability of Visits by Country",
+    x = "Average Number of Visits",
+    y = "Standard Deviation of Visits"
+  )
+```
+
+
+
+
+
+In conclusion this suggests that while the U.S. market is the most engaged, it is also the most diverse in terms of user behavior, whereas smaller markets are more stable but less intense in repeat visits.
+
+## Task 3. Conversion Potential by Country
+
+We need to calculate:
+
+avg_visits → average behavior_num_visits.
+
+conversion_rate → average behavior_conversion (since it's 0/1, the average = conversion rate).
+
+```{r}
+## Summarize average visits and conversion rate by country
+conv_stats <- ecomm.df %>%
+  group_by(country) %>%
+  summarise(
+    users = n(),
+    avg_visits = mean(behav_num_visits, na.rm = TRUE),
+    conversion_rate = mean(behav_conversion, na.rm = TRUE)
+  ) %>%
+  filter(users > 5) %>%   # only countries with more than 5 users
+  arrange(desc(conversion_rate))
+
+head(conv_stats, 10)
+
+```
+We plot avg_visits vs conversion_rate and label countries.
+
+```{r}
+# Scatter plot: visits vs conversion
+ggplot(conv_stats, aes(x = avg_visits, y = conversion_rate, label = country)) +
+  geom_point(color = "steelblue", size = 3) +
+  geom_text(vjust = -0.5, size = 3) +
+  labs(
+    title = "Average Visits vs Conversion Rate by Country",
+    x = "Average Number of Visits",
+    y = "Conversion Rate"
+  )
+
+
+```
+
+
+
+
+
+
+The scatter plot shows that countries differ not only in average visits but also in their ability to convert those visits into sales.
+
+For example, Puerto Rico stands out with both the highest average visits (~1.83) and the highest conversion rate (16.7%) indicating a strong return on engagement despite its very small user base.
+
+South Africa (12.5%) and Australia (12.0%) also demonstrate solid conversion rates relative to their visit counts.
+The US while having the largest traffic volume shows a lower conversion rate (7.3%) suggesting that many visits do not translate into purchases.
+
+Canada (4.9%) and India (7.7%) show moderate conversion efficiency.
+
+## Task 4. Buyer Recency & Profiles
+
+We count how many users purchased in each recency range and what percentage they represent.
+This allows missing or strange values to be detected → they are recoded as "Unknown".
+
+```{r}
+# Frequency table of purchase recency
+purchase_freq <- ecomm.df %>%
+  mutate(purchased_when = if_else(purchased_when == "" | is.na(purchased_when), 
+                                   "Unknown", purchased_when)) %>%
+  count(purchased_when) %>%
+  mutate(percent = 100 * n / sum(n))
+
+purchase_freq
+
+
+```
+The majority of records (78%) have “Unknown” purchase recency which limits the ability to analyze buying patterns. 
+Among known values most purchases occurred within the past year (~16%) while only a small share of users bought in the past month (2.7%) or past week (0.3%). 
+
+This suggests that recent buyers represent a relatively small portion of the dataset.
+
+Also we want to see the distribution of purchase recency within each profile.
+
+```{r}
+# Cross-tab profile × purchased_when (row percentages)
+profile_recency <- ecomm.df %>%
+  mutate(purchased_when = if_else(purchased_when == "" | is.na(purchased_when), 
+                                   "Unknown", purchased_when)) %>%
+  tabyl(profile, purchased_when) %>%
+  adorn_percentages("row") %>%
+  adorn_pct_formatting()
+
+profile_recency
+
+```
+Parents show a slightly higher share of recent purchases (~3% in the past month and 16% in the past year) suggesting that they are more likely to be recent buyers compared to other groups.
+
+Health Professionals display an even higher share of recent purchases (~4% in the past month and 28% in the past year) indicating that they are also more likely to be recent buyers compared to other profiles.
+
+Teachers on the other hand display fewer recent purchases and a large share of “unknown” (~84%) indicating either older purchase history or missing data.
+
+We eliminated the "unknown" and graphed the distribution by gender.
+
+```{r}
+# Normalized stacked bar chart of recency by gender
+ecomm.df %>%
+  filter(purchased_when != "" & !is.na(purchased_when), purchased_when != "Unknown") %>%
+  ggplot(aes(x = gender, fill = purchased_when)) +
+  geom_bar(position = "fill") +
+  scale_y_continuous(labels = scales::percent) +
+  labs(
+    title = "Purchase Recency by Gender",
+    x = "Gender",
+    y = "Percentage",
+    fill = "Recency"
+  )
+
+```
+
+
+
+
+
+
+
+
+
+Across genders most purchases occurred in the past year. 
+
+Men show a slightly higher share of very recent purchases (past week).
+
+Women display more balance between past month and past year. 
+
+Respondents who preferred not to answer stand out with a dominant share of past month suggesting potential bias in this group.
+
+## Task 5. Product Detail Engagement
+
+Since behavior_detail_prod_a is binary (0/1):
+
+Mean = proportion of users who showed interest in Product A.
+
+Variance and SD = variability of that interest in the population.
+
+```{r}
+# Compute mean, variance, and standard deviation for Product A interest
+prodA_stats <- ecomm.df %>%
+  summarise(
+    mean_interest = mean(behav_detail_prod_a, na.rm = TRUE),
+    variance_interest = var(behav_detail_prod_a, na.rm = TRUE),
+    sd_interest = sd(behav_detail_prod_a, na.rm = TRUE)
+  )
+
+prodA_stats
+
+```
+
+The mean of 0.37 indicates that about 37% of users engaged with Product A. 
+sd_interest 0.48 → indicates a moderate-high variability,there is a clear division: some users did show interest, others did not.
+This suggests that Product A has a notable but not dominant level of user engagement.
+
+
+## Task 6. Funnel Signals
+
+We focus on three key funnel steps:
+
+behav_any_sale → interest in promotions.
+
+behav_cart → added to cart.
+
+behav_conversion → final purchase.
+
+
+```{r}
+# Correlations among funnel signals
+funnel_corr <- ecomm.df %>%
+  select(behav_any_sale, behav_cart, behav_conversion) %>%
+  cor(use = "complete.obs")
+
+funnel_corr
+
+
+```
+To better understand the associations, you can create a heatmap:
+
+```{r}
+library(ggcorrplot)
+
+ggcorrplot(funnel_corr, 
+           lab = TRUE, 
+           title = "Correlations among Funnel Actions")
+
+```
+
+
+
+
+The correlation analysis highlights that adding items to the cart is the strongest predictor of conversion. 
+The correlation between behav_cart and behav_conversion is 0.76, showing a very strong association. 
+
+In contrast, the correlation between viewing sales (behav_any_sale) and conversion is weak (0.09) and even the link between promotions and cart activity is low (0.13). 
+
+This suggests that while promotions may capture some attention, the decisive step in driving purchases is when users move products into the cart.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

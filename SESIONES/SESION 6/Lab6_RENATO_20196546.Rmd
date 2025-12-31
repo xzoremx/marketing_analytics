@@ -1,0 +1,333 @@
+---
+title: "Lab6"
+author: "Renato Huamani"
+date: "2025-09-24"
+output: html_document
+---
+
+## R Setup
+
+Required packages are installed and loaded
+
+```{r}
+
+if (!require("readxl"))    { install.packages("readxl");    library(readxl) }    # Read Excel files
+if (!require("tidyverse")) { install.packages("tidyverse"); library(tidyverse) } # Data wrangling + ggplot2
+if (!require("forecast"))  { install.packages("forecast");  library(forecast) }  # Forecasting utilities
+if (!require("corrplot"))  { install.packages("corrplot");  library(corrplot) }  # Correlation plots
+if (!require("stargazer")) { install.packages("stargazer"); library(stargazer) } # Regression tables
+if (!require("astsa"))     { install.packages("astsa");     library(astsa) }     # Time series utilities
+if (!require("tseries"))   { install.packages("tseries");   library(tseries) }   # Stationarity tests (ADF)
+if (!require("vars"))      { install.packages("vars");      library(vars) }      # VAR, IRFs, FEVD, causality
+```
+
+## Load and Explore the data
+
+
+```{r}
+
+df <- read.csv("var_mobile_UA.csv")
+df
+
+
+```
+
+Quick glance
+
+```{r}
+
+glimpse(df)
+
+```
+```{r}
+
+df %>% pivot_longer(-WEEK) %>%
+  ggplot(aes(WEEK, value)) + 
+  geom_line() +
+  facet_wrap(~name, ncol=1, scales="free_y") + 
+  labs(x="Week", y=NULL)
+
+
+```
+
+# Task 1 Stationarity check (1 point)
+
+Running ADF tests 
+
+```{r}
+
+adf_ua <- adf.test(df$UA_SPEND, alternative = "stationary")
+adf_buzz <- adf.test(df$APP_STORE_BUZZ, alternative = "stationary")
+adf_dau <- adf.test(df$DAU, alternative = "stationary")
+
+adf_ua
+adf_buzz
+adf_dau
+
+
+```
+All three series (UA_SPEND, APP_STORE_BUZZ, and DAU) are stationary. (We reject H0: p < 0.05)
+
+#Task 2 Select the VAR Lag Order (1 point)
+
+```{r}
+
+lag_selection <- VARselect(df[, c("UA_SPEND", "APP_STORE_BUZZ", "DAU")], 
+                           lag.max = 8, 
+                           type = "const")
+
+
+lag_selection
+
+
+```
+
+All criteria agree that the optimal lag is 1. therefore we will use p = 1 to estimate the VAR model.
+
+#Task 3 Fit a VAR model with the Chosen Lag (8 points)
+
+Adjust the VAR(p)
+
+```{r}
+
+p <- 1
+Y <- df[, c("UA_SPEND", "APP_STORE_BUZZ", "DAU")]
+
+var_fit <- VAR(Y, p = p, type = "const")
+
+summary(var_fit)
+
+
+```
+
+**Interpretation by equation: **
+
+1. UA_SPEND Equation (Acquisition Budget)
+
+UA_SPEND.l1 -> positive and highly significant (0.462, p < 0.001).
+
+advertising spending has inertia (if it was high last week, it tends to be high this week as well).
+
+DAU.l1 -> positive and significant (0.108, p < 0.01).
+
+so when there are more active users, management tends to increase the UA budget (H4).
+
+APP_STORE_BUZZ.l1 -> not significant.
+
+
+2. APP_STORE_BUZZ Equation (store buzz)
+
+UA_SPEND.l1 -> positive and significant (0.119, p = 0.026).
+
+more investment in UA drives reviews/visibility -> evidence for H2.
+
+APP_STORE_BUZZ.l1 -> positive and significant (0.277, p < 0.001).
+
+buzz feeds on itself (persistence).
+
+DAU.l1 -> positive and highly significant (0.119, p < 0.001).
+
+More active users generate more reviews and rankings (consistent).
+
+
+
+
+3. DAU Equation (Daily Active Users)
+
+UA_SPEND.l1 -> positive and significant (0.422, p < 0.01).
+
+investment in UA effectively increases active users -> H1
+
+APP_STORE_BUZZ.l1 -> positive and significant (0.440, p < 0.01).
+
+buzz also drives DAUs (earned media effect) -> H3.
+
+DAU.l1 -> positive and highly significant (0.381, p < 0.001).
+
+there is natural persistence in active users.
+
+
+
+Hypothesis verification:
+
+H1: UA_SPEND -> DAU -> supported
+
+H2: UA_SPEND -> APP_STORE_BUZZ -> supported 
+
+H3: APP_STORE_BUZZ -> DAU -> supported 
+
+H4: DAU -> UA_SPEND -> supported 
+
+
+Model Fit:
+
+Adjusted R2= 0.29–0.34 in all equations -> the model explains one third of the variation, which is kinda reasonable
+
+Lowly correlated residuals -> good multivariate fit.
+
+
+Stability:
+
+Polynomial roots: 0.736, 0.304 0.079 -> all < 1.
+the model is stable meaning it does not explode over time and can be used for simulations and forecasting.
+
+#Task 4: Granger Causality (3 points)
+
+Granger causality tests to evaluate whether one variable improves the prediction of another in your fitted VAR model.
+
+```{r}
+
+# H1: UA_SPEND → DAU
+causality(var_fit, cause = "UA_SPEND")$Granger
+
+# H2: UA_SPEND → APP_STORE_BUZZ
+causality(var_fit, cause = "UA_SPEND")$Granger
+
+# H3: APP_STORE_BUZZ → DAU
+causality(var_fit, cause = "APP_STORE_BUZZ")$Granger
+
+# H4: DAU → UA_SPEND
+causality(var_fit, cause = "DAU")$Granger
+
+
+
+```
+Results for each hypothesis:
+
+H1: UA_SPEND -> DAU
+
+joint test (UA_SPEND on DAU and BUZZ) yielded p = 0.0011 < 0.05.
+
+we reject H0 -> UA_SPEND does help predict DAU.
+
+H1 supported.
+
+H2: UA_SPEND -> APP_STORE_BUZZ
+
+The same test applies because UA_SPEND was tested on (DAU and BUZZ).
+
+p = 0.0011 < 0.05.
+
+we reject H0 -> UA_SPEND also helps predict BUZZ.
+
+H2 supported.
+
+H3: APP_STORE_BUZZ -> DAU
+
+p = 0.02853 < 0.05.
+
+we reject H0  -> past buzz improves DAU prediction.
+
+H3 supported.
+
+H4: DAU -> UA_SPEND
+
+p = 1.869e-07 < 0.05.
+
+we reject H0 -> past DAU improves UA spending prediction.
+
+H4 supported.
+
+**All hypotheses H1–H4 are supported**
+
+UA investment drives users and buzz.
+
+buzz helps attract more users.
+
+And when users grow the company responds by increasing its budget.
+
+so basically its a dynamic feedback loop where each variable helps predict the others
+
+
+#Task 5 Impulse Response Functions (4 points)
+
+How a one-time shock to one variable affects the others over future horizons. Focus on the four hypothesized relationships.
+
+```{r}
+
+irf_results <- irf(var_fit,
+                   n.ahead = 12,
+                   boot = TRUE,
+                   runs = 1000,
+                   ci = 0.95)
+
+plot(irf_results)
+
+```
+H1: UA_SPEND → DAU (1 point)
+
+Does paid UA spend raise DAU?
+
+an unexpected increase in UA_SPEND generates a positive increase in DAU.
+
+How quickly does the effect peak and decay?
+
+the peak occurs around week 2 and then gradually fades towards weeks 8–10.
+
+Is the effect statistically significant?
+
+the effect is significant (the confidence band does not cross 0 at baseline).
+
+Supports H1-> Campaign investment increases active users.
+
+
+H2: UA_SPEND → APP_STORE_BUZZ (1 point)
+
+Does UA spend spill over into buzz?
+
+a shock to UA_SPEND produces a positive increase in APP_STORE_BUZZ almost immediately.
+
+
+Is the effect immediate or delayed?
+
+The effect is immediate and moderate and persists for a few weeks before stabilizing
+
+Supports H2 -> more investment in UA also generates buzz in the store.
+
+
+H3: APP_STORE_BUZZ → DAU (1 point)
+
+Does buzz amplify DAU?
+
+A positive shock on APP_STORE_BUZZ increases DAU with an early peak (week 1–2).
+
+How persistent is the earned-media effect?
+
+Gradually decreases, but remains positive for several weeks.
+
+Supports H3 -> buzz helps attract more users.
+
+
+H4: DAU → UA_SPEND (1 point)
+
+Does higher DAU trigger more UA spend in the future?
+
+a DAU shock significantly increases the UA_SPEND budget, the effect is positive and lasts for several weeks (~7/8).
+
+
+What does this say about budget feedback behavior?
+
+when users increase, the company responds with higher campaign spending (feedback loop) - supports H4
+
+
+
+#Task 6: Managerial Implications and Recommendations (3 points)     
+
+the VAR analysis shows that user acquisition spending (UA_SPEND), app store buzz (APP_STORE_BUZZ), and daily active users (DAU) form a dynamic system:
+
+higher UA spending increases both the number of users and the level of buzz.
+
+buzz amplifies this effect by attracting more users organically.
+
+when DAUs grow, the company tends to further increase the UA budget (positive feedback loop).
+
+generally these effects occur with short lags (1–2 weeks) and persist for several weeks before stabilizing.
+
+this suggest that budget decisions should not be evaluated only based on immediate returns. 
+paid campaigns have lasting effects and generate indirect benefits by stimulating buzz and organic growth. therefore budget allocation should consider not only the direct impact on DAU but also the multiplier effect through buzz.
+
+Recommendations:
+
+1. instead of adjusting spending week by week based on immediate results set planning horizons of at least 6–8 weeks to capture the accumulated effects of UA investment.
+
+2. design campaigns that aim not only to increase DAUs directly but also to stimulate reviews, mentions and app store interactions (amplifies organic acquisition). 

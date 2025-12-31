@@ -1,0 +1,537 @@
+---
+title: "Midterm Examn"
+author: "Renato Huamani"
+date: "2025-10-15"
+output: html_document
+---
+
+## Uploading data
+
+```{r}
+
+# Read the CSV file into R
+yogurt_sales_data <- read.csv("yogurt_sales_data.csv")
+
+# View data
+yogurt_sales_data
+
+
+```
+
+## 1) Explore the Data
+
+
+a. Describe and visualize distributions
+
+```{r}
+
+library(ggplot2)
+library(GGally)
+
+# Histogram: Distribution of yogurt sales
+ggplot(yogurt_sales_data, aes(x = sales_yogurt)) + 
+  geom_histogram(fill = "#00bfc4", bins = 20) + 
+  labs(title = "Distribution of Yogurt Sales",
+       x = "Units Sold", y = "Frequency")
+
+# Density plot: Distribution of yogurt price
+ggplot(yogurt_sales_data, aes(x = price_yogurt)) + 
+  geom_density(fill = "#f8766d", alpha = 0.5) + 
+  labs(title = "Distribution of Yogurt Price",
+       x = "Average Shelf Price (USD)", y = "Density")
+
+# Scatterplot matrix: Key numerical relationships
+ggpairs(yogurt_sales_data[, c("sales_yogurt","price_yogurt","promo_yogurt",
+                              "tv_spend","insta_spend","google_spend")])
+
+
+```
+
+-the histogram is bimodal showing two distinct demand levels we can see that the first peak (800 units) likely corresponds to non promotion weeks and the second peak (1300 units) likely represents promotion weeks.
+
+-the price density curve is slightly left skewed with most prices concentrated between 1.3 and 1.6 dollars. the brand likely maintains a consistent shelf price but with small temporary discounts during promotions.
+
+-the promotion variable explains much of the sales variation. (+0.94)
+
+
+
+
+b. Check linear vs. nonlinear relationships
+
+```{r}
+
+ggplot(yogurt_sales_data, aes(x = tv_spend, y = sales_yogurt)) +
+  geom_point(color = "skyblue") +
+  geom_smooth(method = "lm", se = FALSE, color = "blue") +
+  geom_smooth(method = "loess", se = FALSE, color = "red", linetype = "dashed") +
+  labs(title = "Linear (blue) vs Nonlinear (red) Relationship: TV Spend vs Sales",
+       x = "TV Advertising Spend (USD)", y = "Yogurt Sales")
+
+
+ggplot(yogurt_sales_data, aes(x = insta_spend, y = sales_yogurt)) +
+  geom_point(color = "skyblue") +
+  geom_smooth(method = "lm", se = FALSE, color = "blue") +
+  geom_smooth(method = "loess", se = FALSE, color = "red", linetype = "dashed") +
+  labs(title = "Linear (blue) vs Nonlinear (red): Instagram Spend vs Yogurt Sales",
+       x = "Instagram Ad Spend (USD)", y = "Yogurt Sales")
+
+
+ggplot(yogurt_sales_data, aes(x = google_spend, y = sales_yogurt)) +
+  geom_point(color = "skyblue") +
+  geom_smooth(method = "lm", se = FALSE, color = "blue") +
+  geom_smooth(method = "loess", se = FALSE, color = "red", linetype = "dashed") +
+  labs(title = "Linear (blue) vs Nonlinear (red): Google Spend vs Yogurt Sales",
+       x = "Google Search Spend (USD)", y = "Yogurt Sales")
+
+
+
+ggplot(yogurt_sales_data, aes(x = price_yogurt, y = sales_yogurt)) +
+  geom_point(color = "tomato") +
+  geom_smooth(method = "lm", se = FALSE, color = "blue") +
+  geom_smooth(method = "loess", se = FALSE, color = "red", linetype = "dashed") +
+  labs(title = "Linear (blue) vs Nonlinear (red): Price vs Yogurt Sales",
+       x = "Average Yogurt Price (USD)", y = "Yogurt Sales")
+
+
+
+
+```
+
+TV Spend vs Sales:
+
+too much TV spending gives smaller and smaller results (diminishing returns).
+
+
+Instagram Spend vs Sales:
+
+instagram likely works best when combined with promotions or other ads.
+
+
+Google Spend vs Sales:
+
+At first increasing Google ad spending helps sales a bit but after a certain point spending more actually lowers sales.
+
+Price vs Sales:
+
+As the yogurt price goes up sales drop sharply especially after about 1.40 dolars
+Customers become very sensitive to price increases above that point
+
+
+
+c. Inspect interactions (promotion × ad channel)
+
+```{r}
+ggplot(yogurt_sales_data, aes(x = tv_spend, y = sales_yogurt, color = factor(promo_yogurt))) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(title = "Interaction: Promotion × TV Spend",
+       x = "TV Ad Spend (USD)", y = "Yogurt Sales", color = "Promotion Active")
+
+
+
+ggplot(yogurt_sales_data, aes(x = insta_spend, y = sales_yogurt, 
+                              color = factor(promo_yogurt))) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(title = "Interaction: Promotion × Instagram Spend",
+       x = "Instagram Spend (USD)",
+       y = "Yogurt Sales",
+       color = "Promotion Active")
+
+
+ggplot(yogurt_sales_data, aes(x = google_spend, y = sales_yogurt, color = factor(promo_yogurt))) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(title = "Interaction: Promotion × Google Spend",
+       x = "Google Search Spend (USD)", y = "Yogurt Sales", color = "Promotion Active")
+
+
+
+ggplot(yogurt_sales_data, aes(x = price_yogurt, y = sales_yogurt, color = factor(promo_yogurt))) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(title = "Interaction: Promotion × Price",
+       x = "Average Yogurt Price (USD)", y = "Yogurt Sales", color = "Promotion Active")
+
+
+
+```
+Promotion × TV Spend:
+
+when there is no promotion sales stay low and flat no matter how much TV money is spent but during promotion weeks sales are much higher but the line is going down (TV ads dont add much extra value once promotions are active)
+
+Promotion × Instagram Spend:
+
+when promotions are off instagram spending doesnt move sales.
+when promotions are on higher instagram spending clearly increases sales. (Instagram ads work best together with promotions)
+
+
+Promotion × Google Spend:
+Similar to instagram: google ads are effective only when combined with promotions.
+
+Promotion × Price:
+
+promotions reduce price sensitivity (customers are more willing to buy even if the price is not very low)
+
+
+
+
+
+d. Check correlations among numeric variables
+
+```{r}
+
+num_vars <- yogurt_sales_data[, sapply(yogurt_sales_data, is.numeric)]
+round(cor(num_vars, use = "pairwise.complete.obs"), 2)
+
+
+```
+sales go up when prices go down or when promotions are active.
+
+advertising spending doesnt have a clear linear relationship with sales (its effects are probably nonlinear/delayed)
+
+no big correlations among ad channels (safe to include them all in the regression model)
+
+
+## 2) Specify & Estimate Models (Linear scale; no logs)
+
+
+a. Base Effects Model
+
+```{r}
+
+# Base model: price, promotion, and ad channels
+model_base <- lm(sales_yogurt ~ price_yogurt + promo_yogurt +
+                 tv_spend + insta_spend + google_spend, 
+                 data = yogurt_sales_data)
+summary(model_base)
+
+
+```
+The model explains about 90% of the variation in yogurt sales (Adjusted R2 = 0.897).
+Price effect-> when the yogurt price increases by one dollar sales drop by 226 u. (–226.5).
+Promotion effect-> when a promotion is active sales increase by 456 u.
+TV ads-> small and not significant (p = 0.42)
+Ig ads -> small but significant positive effect (p = 0.026).
+Google ads -> mall and not significant (p = 0.92)
+
+Price and promotion are the strongest and most reliable predictors of weekly sales.
+
+
+
+
+
+
+
+
+b. Synergy Model
+
+```{r}
+
+# Add interactions between promotion and ad channels
+model_synergy <- lm(sales_yogurt ~ price_yogurt + promo_yogurt +
+                    tv_spend + insta_spend + google_spend +
+                    promo_yogurt:tv_spend + 
+                    promo_yogurt:insta_spend +
+                    promo_yogurt:google_spend, 
+                    data = yogurt_sales_data)
+summary(model_synergy)
+
+
+```
+The model explains about 92% of yogurt sales variation (Adjusted R2 = 0.9198)
+
+Promotion × ig (p = 0.0027) -> positive and significant.
+Ig ads work best when combined with promotions — strong synergy.
+
+Promotion × Google (p < 0.001) -> positive and very strong.
+Google ads greatly amplify promotion effects — strong synergy again.
+
+Promotion × TV (p = 0.24)-> not significant.
+TV ads dont show synergy with promotions.
+
+The synergy model confirms that digital ads (google, ig) and promotions work best together.
+
+
+c. Diminishing Returns Model
+
+```{r}
+
+# Add squared (polynomial) terms for diminishing returns
+model_diminishing <- lm(sales_yogurt ~ price_yogurt + promo_yogurt +
+                        tv_spend + I(tv_spend^2) +
+                        insta_spend + I(insta_spend^2) +
+                        google_spend + I(google_spend^2), 
+                        data = yogurt_sales_data)
+summary(model_diminishing)
+
+
+```
+The model explains about 91.3% of yogurt sales variation (Adjusted R2 = 0.9127)
+
+Price effect-> when the yogurt price increases by one dollar sales drop by 234 u. (–234.3).
+Promotion effect-> when a promotion is active sales increase by 459 u.
+TV ads-> small and not significant, squared term (−9.93e−06) is negative indicating diminishing returns.
+Ig ads -> positive and significant(p = 0.036). , squared term (-5.082e-06) is negative indicating diminishing returns.
+Google ads -> linear term is positive and significant (p < 0.001), squared term is negative and significant (p < 0.001) -> strong evidence of diminishing returns
+
+google and ig show clear diminishing returns (more spending helps initially but becomes less effective at higher levels)
+TV ads show a weaker similar pattern
+
+
+
+
+d. Carryover Effects Model
+
+```{r}
+
+# Include lagged variables to test carryover
+model_carryover <- lm(sales_yogurt ~ price_yogurt + promo_yogurt +
+                      tv_spend + insta_spend + google_spend +
+                      insta_spend_lag1 + google_spend_lag1, 
+                      data = yogurt_sales_data)
+summary(model_carryover)
+
+
+```
+The model explains about 94.9% of the variation in yogurt sales (Adjusted R2 = 0.9487)
+
+Price effect (−254.9): still reduce sales
+Promotion effect (+456.9): still has a very large and significant impact (main driver of yogurt sales)
+TV advertising (−3.0e−03): still small and not significant (p = 0.52)
+ig advertising (current week): positive and significant (p = 0.00019).
+google advertising (current week): small and not significant. (p=0.659371)
+lag ig effect (+171.0): highly significant (p < 0.001).
+lag google effect (+203.1): highly significant (p < 0.001).
+
+Promotions and lower prices still drive most sales but now we see that ig and google ads keep working after their initial week (digital ads have lasting influence while TV ads remain ineffective in the short term)
+
+
+
+d. Comparison
+
+```{r}
+
+# Compare goodness of fit across models
+AIC(model_base, model_synergy, model_diminishing, model_carryover)
+BIC(model_base, model_synergy, model_diminishing, model_carryover)
+
+
+```
+Carryover model performs best. it has the lowest AIC (1108.5) and BIC (1131.9) meaning it balances accuracy and simplicity better than the others (lagged ad effects improves model performance)
+
+## 3) Model Selection & Interpretation
+
+Using the selected model, interpret all statistically and practically significant effects (their direction, magnitude, and business relevance)
+
+Price & Competitive Effects
+
+
+```{r}
+
+# Compare goodness of fit across models
+AIC(model_base, model_synergy, model_diminishing, model_carryover)
+BIC(model_base, model_synergy, model_diminishing, model_carryover)
+
+# Extend the best model (carryover) with competitive prices
+model_final <- lm(
+  sales_yogurt ~ price_yogurt + price_granola + price_milk +
+    promo_yogurt + tv_spend + insta_spend + google_spend +
+    insta_spend_lag1 + google_spend_lag1,
+  data = yogurt_sales_data
+)
+
+summary(model_final)
+
+
+```
+
+
+
+```{r}
+beta_price <- coef(model_final)["price_yogurt"]
+mean_price <- mean(yogurt_sales_data$price_yogurt, na.rm = TRUE)
+mean_sales <- mean(yogurt_sales_data$sales_yogurt, na.rm = TRUE)
+
+elasticity_price <- beta_price * (mean_price / mean_sales)
+cat("Own-price elasticity of yogurt =", round(elasticity_price, 3), "\n")
+
+```
+customers are not very price sensitive.(inelastic)
+
+```{r}
+beta_granola <- coef(model_final)["price_granola"]
+beta_milk <- coef(model_final)["price_milk"]
+
+mean_granola <- mean(yogurt_sales_data$price_granola, na.rm = TRUE)
+mean_milk <- mean(yogurt_sales_data$price_milk, na.rm = TRUE)
+
+elasticity_granola <- beta_granola * (mean_granola / mean_sales)
+elasticity_milk <- beta_milk * (mean_milk / mean_sales)
+
+cat("Cross-price elasticity (granola) =", round(elasticity_granola, 3), "\n")
+cat("Cross-price elasticity (milk)    =", round(elasticity_milk, 3), "\n")
+
+
+```
+both elasticities are small (abs(value) < 1) so the relationships are weak:
+
+granola price changes have a mild substitution effect.
+
+milk price changes have a mild complementary effect.
+
+Advertising Effectiveness & Synergy:
+
+
+```{r}
+# -- Marginal effect of ad spend (per 1 USD and per 1000 USD) --
+channels <- c("tv_spend", "insta_spend", "google_spend")
+coef_values <- coef(model_final)[channels]
+
+marginal_effect <- data.frame(
+  Channel = c("TV", "Instagram", "Google"),
+  PerUSD = coef_values,
+  Per1000USD = coef_values * 1000
+)
+marginal_effect
+
+# -- Check which channels significantly drive sales --
+sig_channels <- summary(model_final)$coefficients[c("tv_spend", "insta_spend", "google_spend"), , drop=FALSE]
+sig_channels[sig_channels[,4] < 0.05, ]
+
+# -- No diminishing returns or promo×ad interactions in this model --
+cat("No quadratic terms (I(x^2)) or promotion × ad interactions included.\n")
+
+```
+
+Which channels (Instagram, Google, TV) drive sales?
+
+Only ig has a significant positive coefficient (p < 0.05).
+this means ig ads drive yogurt sales.
+TV and google are not statistically significant.
+
+Is there evidence of diminishing returns to ad spend?
+No. the selected model (Carryover) does not include squared terms
+
+Do promotions amplify the effectiveness of advertising (promotion × channel interactions)?
+
+No.there are no interaction terms between promo_yogurt and the ad variables in this model.
+
+What is the marginal effect of ad spend by channel (formula, value, interpretation)?
+
+marginal effect = Beta channel x var Spend
+
+each extra 1000 dolars on ig ads increases weekly yogurt sales by about 11 u.
+
+TV has a small negative coefficient (not significant).
+
+google shows a small positive but non significant effect.
+
+What is the optimal spend by channel under diminishing returns (in USD)?
+
+No applicable.because this model is linear
+
+Carryover Effects:
+
+
+```{r}
+# -- Coefficients of lagged ad terms --
+carryover_coeffs <- summary(model_final)$coefficients[c("insta_spend_lag1", "google_spend_lag1"), ]
+carryover_coeffs
+
+# -- Carryover impact per 1 USD and 1000 USD --
+carryover_effect <- coef(model_final)[c("insta_spend_lag1", "google_spend_lag1")]
+carryover_effect_table <- data.frame(
+  Channel = c("Instagram (lag 1)", "Google (lag 1)"),
+  PerUSD = carryover_effect,
+  Per1000USD = carryover_effect * 1000
+)
+carryover_effect_table
+
+# -- Long-run multiplier (accumulated effect over time) --
+insta_multiplier <- 1 / (1 - coef(model_final)["insta_spend_lag1"])
+google_multiplier <- 1 / (1 - coef(model_final)["google_spend_lag1"])
+
+longrun_table <- data.frame(
+  Channel = c("Instagram", "Google"),
+  LongRunMultiplier = c(insta_multiplier, google_multiplier)
+)
+longrun_table
+
+```
+
+Should lagged advertising terms be included? If so, which channels/lags?
+
+yep, both ig (lag 1) and google (lag 1) have positive and statistically significant coefficients (p < 0.001).
+so lagged terms should be included in the model.
+
+
+How do carryover effects change model fit and business takeaways?
+
+including lagged terms improves the model fit: the adjusted R2 increased to 0.9678, higher than models without lags.
+(model with carryover effects explains sales more accurately)
+
+From a business perspective this shows that ad impact is not immediate (part of the effect carries over to future periods)this also helps in planning ad budgets over time
+
+Implications for short-run vs. long-run ROI
+
+ig = 1.018
+
+google = 1.021
+
+This means total ROI is about 1.8–2.1% higher than the short run impact(ads keep working for a short time after they run so marketers should expect a small carryover gains rather than only immediate sales jumps)
+
+
+## 4) Forecasting & Scenario Planning
+
+
+
+```{r}
+
+target_week <- 100
+
+insta_spend_lag1_value <- yogurt_sales_data$insta_spend[yogurt_sales_data$week == target_week]
+
+google_spend_lag1_value <- yogurt_sales_data$google_spend[yogurt_sales_data$week == target_week]
+
+cat("Instagram spend (week 100) =", insta_spend_lag1_value, "\n")
+cat("Google spend (week 100) =", google_spend_lag1_value, "\n")
+
+insta_spend_lag1 = insta_spend_lag1_value
+google_spend_lag1 = google_spend_lag1_value
+
+# --- Example baseline values for week 101 ---
+week101 <- data.frame(
+  price_yogurt = 1.40,
+  price_granola = 3.90,
+  price_milk = 1.70,
+  promo_yogurt = 1,
+  tv_spend = 5000,
+  insta_spend = 5810.104 ,          
+  google_spend = 10766.83         
+)
+
+# --- Baseline prediction ---
+baseline_forecast <- predict(model_final, newdata = week101)
+cat("Baseline predicted yogurt sales for week 101 =",
+    round(baseline_forecast, 2), "\n")
+
+# --- Scenario A: price of yogurt increases by $0.50 ---
+week101_priceUp <- week101
+week101_priceUp$price_yogurt <- week101_priceUp$price_yogurt + 0.50
+
+priceUp_forecast <- predict(model_final, newdata = week101_priceUp)
+change_in_sales <- priceUp_forecast - baseline_forecast
+
+cat("\nScenario A – Price Increase:\n")
+cat("Predicted sales with +$0.50 price =",
+    round(priceUp_forecast, 2), "\n")
+cat("Change in sales =", round(change_in_sales, 2), "\n")
+
+
+```
+The model predicts that if yogurts price increases by 0.50 dolars sales will drop by about 152 u.
+
+Would you justify this price increase? Explain.
+
+No.I think based on model results this price change is not recommended unless margins are extremely high

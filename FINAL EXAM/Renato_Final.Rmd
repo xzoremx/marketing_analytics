@@ -1,0 +1,660 @@
+---
+title: "FinalExam"
+author: "Renato Huamani"
+date: "2025-12-10"
+output: html_document
+---
+## Task 1
+
+**(a) Data exploration**
+
+
+```{r}
+library(dplyr)
+library(ggplot2)
+
+freshbox_churn <- read.csv("freshbox_churn.csv")
+
+str(freshbox_churn)
+head(freshbox_churn)
+
+#summary stats
+
+summary_stats <- freshbox_churn %>%
+  select(discount_pct, first_week_orders, tenure_days) %>%
+  summary()
+
+summary_stats
+
+# subscription plan distribution
+table_plan <- freshbox_churn %>%
+  count(plan)
+
+# acquisition channel distribution
+table_channel <- freshbox_churn %>%
+  count(channel)
+
+# country distribution
+table_country <- freshbox_churn %>%
+  count(country)
+
+# 90 day retention distribution
+table_retained <- freshbox_churn %>%
+  count(retained_90d)
+
+table_plan
+table_channel
+table_country
+table_retained
+
+
+#overall retention
+overall_retention <- mean(freshbox_churn$retained_90d == 1)
+overall_retention
+
+#retention by plan
+ret_by_plan <- freshbox_churn %>%
+  group_by(plan) %>%
+  summarise(retention_rate = mean(retained_90d == 1))
+
+ret_by_plan
+
+#retention by channel
+ret_by_channel <- freshbox_churn %>%
+  group_by(channel) %>%
+  summarise(retention_rate = mean(retained_90d == 1))
+
+ret_by_channel
+
+#retention by country
+ret_by_country <- freshbox_churn %>%
+  group_by(country) %>%
+  summarise(retention_rate = mean(retained_90d == 1))
+
+ret_by_country
+
+
+```
+so the overall 90 day retention rate is about 57% (more than half costumers stay suscribed for >3 mon.)
+>the diff. by subscription plan:
+  premium=76%, family=62% and basic=47% (premium users are more engaged and probably percieved a better value)
+>the diff. by acq. channel:
+  refferal=77%, organic=60%, paid social=43% and search=59% (we can say thata the costumber to costumer recommendation is strong)
+>the diff. by country:
+  peru=63%, chile=56% and colombia=49% (peru has the highest retention)
+  
+  
+**(b) Logistic regression for 90-day retention**
+
+
+```{r}
+
+# Convert categorical variables to factors
+
+freshbox_churn$country <- factor(freshbox_churn$country)
+freshbox_churn$plan    <- factor(freshbox_churn$plan)
+freshbox_churn$channel <- factor(freshbox_churn$channel)
+
+# Check factor levels
+levels(freshbox_churn$plan)
+levels(freshbox_churn$channel)
+levels(freshbox_churn$country)
+
+
+
+# Fit logistic regression model
+# Predicting: retained_90d (1 = retained)
+
+model_logit <- glm(
+  retained_90d ~ plan + channel + discount_pct + first_week_orders + country,
+  data = freshbox_churn,
+  family = binomial(link = "logit")
+)
+
+# Display model summary with significance levels
+summary(model_logit)
+
+
+
+# Convert coefficients to odds ratios
+
+odds_ratios <- exp(coef(model_logit))
+odds_ratios
+
+# Confidence intervals for odds ratios
+conf_int <- exp(confint(model_logit))
+conf_int
+
+
+# Create a clean table combining OR and CI
+
+results_table <- data.frame(
+  Coefficient = names(odds_ratios),
+  Odds_Ratio = odds_ratios,
+  CI_Lower = conf_int[, 1],
+  CI_Upper = conf_int[, 2]
+)
+
+results_table
+
+```
+the logistic model is showing that almost all predictors have statistically signficant effects on retention [the exception: ## channelSearch -pvalue: 0.720939 ]. 
+
+
+planFamily=2.1973943, planPremium=4.3616005, channelPaid_social=0.4280415 (costumers with the family plan are twice as likely to stay susbribed compared to basic costumers, premium costumers are 4 times as likley)  
+                                      
+channelReferral=2.3899474 ,channelSearch=0.9577339, discount_pct=1.0715598, first_week_orders=1.2605191 (referred costumers ara twice as likely to stay subscribed compared to organic costumers, the rest is kinda the same as organic costumers )
+                                         
+countryColombia=0.6491704 ,countryPeru=1.4211135 (costumers from peru are more likely to stay subscribed compared to costumers from chile, and colombian costumers are less likely to stay subscribed compared to chilean costumers)
+
+the odd ratio of the first_week_orders is 1.27, so is 27% more likely that the costumer stay subscribed for every first week order. 
+the odd ratio of the discount_pct   is 1.071, so is 7.1% more likely that the costumer stay subscribed for every discount. 
+
+the strongest predictors are planPremium, planfamily,channelReferral, countryPeru (peru has a good market fit), first_week_orders and discount_pct.
+
+**(c) Kaplan–Meier survival curves**
+
+
+```{r}
+
+library(survival)
+
+# Survival object
+surv_obj <- Surv(time = freshbox_churn$tenure_days,
+                 event = freshbox_churn$churned)
+
+#Kaplan–Meier curves by plan
+
+fit_plan <- survfit(surv_obj ~ plan, data = freshbox_churn)
+
+plot(fit_plan,
+     col = 1:3,
+     lwd = 2,
+     xlab = "Days",
+     ylab = "Survival Probability",
+     main = "Kaplan–Meier Survival Curves by Plan")
+
+legend("bottomleft",
+       legend = levels(freshbox_churn$plan),
+       col = 1:3,
+       lwd = 2)
+
+# Log-rank test
+survdiff(surv_obj ~ plan, data = freshbox_churn)
+
+                    
+
+#Kaplan–Meier curves by channel
+
+fit_channel <- survfit(surv_obj ~ channel, data = freshbox_churn)
+
+plot(fit_channel,
+     col = 1:4,
+     lwd = 2,
+     xlab = "Days",
+     ylab = "Survival Probability",
+     main = "Kaplan–Meier Survival Curves by Channel")
+
+legend("bottomleft",
+       legend = levels(freshbox_churn$channel),
+       col = 1:4,
+       lwd = 2)
+
+# Log-rank test
+survdiff(surv_obj ~ channel, data = freshbox_churn)
+
+#Kaplan–Meier curves by country
+
+fit_country <- survfit(surv_obj ~ country, data = freshbox_churn)
+
+plot(fit_country,
+     col = 1:3,
+     lwd = 2,
+     xlab = "Days",
+     ylab = "Survival Probability",
+     main = "Kaplan–Meier Survival Curves by Country")
+
+legend("bottomleft",
+       legend = levels(freshbox_churn$country),
+       col = 1:3,
+       lwd = 2)
+
+# Log-rank test
+survdiff(surv_obj ~ country, data = freshbox_churn)
+```
+
+survival curves by plan:
+higher plans attracts more committed costumers so we can push them to upgrade their plans in the future for more retention.
+survival curves by channel:
+referral is the best quality channel, so we can focus on referral incetives in the future.
+survival curves by country:
+peru has the best market fit for the subscription, so we can improve the retention on chile and colombia in the future because theyre the lower performing group.
+
+**(d) Cox proportional-hazards model (15–20 points)**
+
+
+```{r}
+
+library(survival)
+
+# Survival object
+surv_obj <- Surv(time = freshbox_churn$tenure_days,
+                 event = freshbox_churn$churned)
+
+# Fit Cox PH model (same predictors as in logistic regression)
+cox_model <- coxph(
+  surv_obj ~ plan + channel + discount_pct + first_week_orders + country,
+  data = freshbox_churn
+)
+
+summary(cox_model)
+
+
+
+# Hazard ratios
+hazard_ratios <- exp(coef(cox_model))
+hazard_ratios
+
+# Confidence intervals
+cox_ci <- exp(confint(cox_model))
+cox_ci
+
+# Combined results table
+cox_results <- data.frame(
+  Predictor = names(hazard_ratios),
+  Hazard_Ratio = hazard_ratios,
+  CI_Lower = cox_ci[,1],
+  CI_Upper = cox_ci[,2]
+)
+
+cox_results
+
+
+
+
+
+```
+
+*Are the directions of effects consistent?*
+yes, all of them are consistent but the magnitued are a little different.
+
+HR>1 better retention(higher coeff. odds - part B) HR<worse retention (lower coeff. odds - part B)
+
+
+*Why might the numerical values (odds ratios vs hazard ratios) differ?*
+
+the logistic regression OR measures the probability of retention at day 90 and de HR measures the inmediate risk of churn at any moment. (the first one ignores timing because it puts together all churns events before day 90)
+
+**(e) Proportional hazards assumption**
+
+
+```{r}
+
+# Test proportional hazards assumption
+ph_test <- cox.zph(cox_model)
+ph_test
+
+# Plot residuals (optional but recommended)
+plot(ph_test)
+
+
+```
+all predictors have no significant pvalues and the global test is also no significant so theres no evidence of violation of the proportional hazard assumption.
+
+## Task 2
+
+**(a) Primary metric – conversion rate (two-sample proportion test)**
+
+
+```{r}
+library(dplyr)
+
+# Load dataset
+freshbox_abtest <- read.csv("freshbox_abtest.csv")
+
+# Conversion rate for each variant
+conversion_rates <- freshbox_abtest %>%
+  group_by(variant) %>%
+  summarise(
+    conversions = sum(converted),
+    total = n(),
+    conversion_rate = conversions / total
+  )
+
+conversion_rates
+
+
+# Counts and totals
+conv_A <- sum(freshbox_abtest$converted[freshbox_abtest$variant == "A"])
+conv_B <- sum(freshbox_abtest$converted[freshbox_abtest$variant == "B"])
+
+n_A <- sum(freshbox_abtest$variant == "A")
+n_B <- sum(freshbox_abtest$variant == "B")
+
+# Proportion test (two-sample)
+prop_test <- prop.test(
+  x = c(conv_A, conv_B),
+  n = c(n_A, n_B),
+  alternative = "less"  # tests pA < pB  -> same as pB > pA
+)
+
+prop_test
+
+lift <- (conv_B / n_B) - (conv_A / n_A)
+lift
+
+prop_test$statistic
+prop_test$p.value
+prop_test$conf.int
+
+
+
+```
+Null hypo-h0: conversion rate of B <= conversion rate of A (pB-pA=0)
+alt hypo-h1:conversion rate of b > conversion rate of A (pB-pA>0)
+
+conversion rate B=42.9%
+conversion rate A=35.3%
+lift=7.6%
+
+the statistical test is showing that the difference is signficant at X-squared = 11.718, df = 1, p-value = 0.0003094.
+
+the 95% conf. interval for the difference (B-A) is above zero. so the redesigned onboarding email (variant B) improves the likelihood of making a second order within 30 days.
+
+
+**(b) Secondary metric – average revenue per user (Welch’s t-test)**
+
+
+```{r}
+library(dplyr)
+
+revenue_stats <- freshbox_abtest %>%
+  group_by(variant) %>%
+  summarise(
+    mean_revenue = mean(revenue),
+    sd_revenue = sd(revenue),
+    n = n()
+  )
+
+revenue_stats
+
+
+```
+
+H0: meanB-meanA=0 (no revenue diff.)
+H1:meanB-meanA>0
+
+
+```{r}
+t_test <- t.test(
+  revenue ~ variant,
+  data = freshbox_abtest,
+  alternative = "less",  # tests mean(A) < mean(B) → same as mean(B) > mean(A)
+  var.equal = FALSE
+)
+
+t_test
+
+mean_A <- revenue_stats$mean_revenue[revenue_stats$variant == "A"]
+mean_B <- revenue_stats$mean_revenue[revenue_stats$variant == "B"]
+
+revenue_lift <- mean_B - mean_A
+revenue_lift
+
+t_test$statistic
+t_test$p.value
+t_test$conf.int
+
+
+```
+*Is the increase in revenue statistically significant at α = 0.05?*
+yep the increase is statistically significant ( t = -4.9154, df = 1964.5, p-value = 4.798e-07 )
+
+
+
+*How much additional revenue per user does Variant B generate on average?*
+the variant B generates aprox 13.19 usd more revenue per user than variant A
+
+
+## Task 3
+
+**(a) Estimation of taste parameters**
+
+
+```{r}
+library(dplyr)
+
+# Load dataset
+freshbox_conjoint <- read.csv("freshbox_conjoint_12.csv")
+
+# Convert categorical attributes to factors (dummy variables automatically created)
+freshbox_conjoint$meals     <- factor(freshbox_conjoint$meals)
+freshbox_conjoint$delivery  <- factor(freshbox_conjoint$delivery)
+freshbox_conjoint$veg_share <- factor(freshbox_conjoint$veg_share)
+
+# Fit linear regression model
+model_conjoint <- lm(
+  rating ~ price + meals + delivery + veg_share,
+  data = freshbox_conjoint
+)
+
+# Summary output
+summary(model_conjoint)
+
+
+```
+model fit: Multiple R-squared:  0.1085,	Adjusted R-squared:  0.107 
+
+price:higher prices reduce attractiveness
+meals4:4 meals increases rating
+meals5:5 meals increases rating even more
+deliveryFlexible_evening:the flexibility is strongly preferred
+deliveryWeekend:the weekend delivery is slightly disliked
+veg_shareStandard:the standard vegetarian recipes share is less preferred
+
+**(b) Part-worths, relative attribute importance, and WTP**
+
+
+```{r}
+
+#Extracting the coefficients
+coefs <- coef(model_conjoint)
+coefs
+
+```
+```{r}
+
+# PWU
+pwu <- list(
+  meals = c(
+    meals3 = 0,
+    meals4 = coefs["meals4"],
+    meals5 = coefs["meals5"]
+  ),
+  delivery = c(
+    Evening_fixed = 0,
+    Flexible_evening = coefs["deliveryFlexible_evening"],
+    Weekend = coefs["deliveryWeekend"]
+  ),
+  veg_share = c(
+    High_veg = 0,
+    Standard = coefs["veg_shareStandard"]
+  ),
+  price_coef = coefs["price"]
+)
+
+pwu
+
+```
+```{r}
+#compute attributes ranges
+ranges <- c(
+  meals = max(pwu$meals) - min(pwu$meals),
+  delivery = max(pwu$delivery) - min(pwu$delivery),
+  veg_share = max(pwu$veg_share) - min(pwu$veg_share),
+
+  # Price attribute: range = |coef × (max price - min price)|
+  price = abs(pwu$price_coef * (109 - 69))
+)
+
+ranges
+
+
+```
+
+
+```{r}
+#RAI
+RAI <- ranges / sum(ranges)
+RAI
+
+#WTP
+price_coef_abs <- abs(pwu$price_coef)
+
+WTP <- list(
+  meals = pwu$meals / price_coef_abs,
+  delivery = pwu$delivery / price_coef_abs,
+  veg_share = pwu$veg_share / price_coef_abs
+)
+
+WTP
+
+
+```
+
+
+```{r}
+#summary
+library(dplyr)
+library(tidyr)
+
+# Convert to table format
+pwu_df <- bind_rows(
+  data.frame(attribute = "meals", level = names(pwu$meals), pwu = pwu$meals),
+  data.frame(attribute = "delivery", level = names(pwu$delivery), pwu = pwu$delivery),
+  data.frame(attribute = "veg_share", level = names(pwu$veg_share), pwu = pwu$veg_share)
+)
+
+ranges_df <- data.frame(
+  attribute = names(ranges),
+  range = as.numeric(ranges),
+  RAI = as.numeric(RAI)
+)
+
+WTP_df <- bind_rows(
+  data.frame(attribute = "meals", level = names(WTP$meals), WTP = WTP$meals),
+  data.frame(attribute = "delivery", level = names(WTP$delivery), WTP = WTP$delivery),
+  data.frame(attribute = "veg_share", level = names(WTP$veg_share), WTP = WTP$veg_share)
+)
+
+list(
+  PWU_Table = pwu_df,
+  Attribute_Importance = ranges_df,
+  WTP_Table = WTP_df
+)
+
+
+
+```
+
+PWU: the costumers prefer 5 meals per week (PWU=0.564) and flexible evening delivery (PWU=.283) but they dislike weekend delivery (PWU=-0.168) and the standart vegetarian share (PWU=-0.143)
+
+RAI: the meal quantity is the most imporant attribute (almost 40%), and then delivey(31.8%) and then price (18.3%) and finally veg share (10.1%).
+
+WTP:meals> 4 meals - 45.51 more WTP and 5 meals 87.01 more WTP
+delivery: flex evening - 43.78 more WTP but weekend needs a discount (WTP<0)
+veg share:the standard needs a discount (WTP<0)
+
+**(c) Recommendation: best subscription profile**
+
+
+```{r}
+freshbox_conjoint_12 = read.csv("freshbox_conjoint_12.csv")
+
+# Convert to factors with explicit level order
+freshbox_conjoint_12$meals <- factor(
+  freshbox_conjoint_12$meals,
+  levels = c(3, 4, 5)
+)
+
+freshbox_conjoint_12$delivery <- factor(
+  freshbox_conjoint_12$delivery,
+  levels = c("Evening_fixed", "Flexible_evening", "Weekend")
+)
+
+freshbox_conjoint_12$veg_share <- factor(
+  freshbox_conjoint_12$veg_share,
+  levels = c("Standard", "High_veg") 
+)
+
+freshbox_conjoint_12
+# Predicted rating (utility) for each profile
+freshbox_conjoint_12$predicted_utility <- predict(model_conjoint, newdata = freshbox_conjoint_12)
+
+# View top rows
+head(freshbox_conjoint_12)
+
+
+library(dplyr)
+
+profile_summary <- freshbox_conjoint_12 %>%
+  group_by(profile_id, price, meals, delivery, veg_share) %>%
+  summarise(
+    avg_predicted_utility = mean(predicted_utility),
+    avg_rating = mean(rating)
+  ) %>%
+  arrange(desc(avg_predicted_utility))
+
+profile_summary
+
+```
+
+best product profile:
+
+5 meals per week (good quantity)
+flexible evening delivery (the costumer prefers high flexibility)
+high veg share(70%) (theres preference for high vegetarian share )
+price: 89 (the costumer finds this price fair)
+
+this has the highest predicted utility=4.59
+
+```{r}
+library(ggplot2)
+library(dplyr)
+
+# Create a label for each profile combining attribute levels
+profile_summary <- profile_summary %>%
+  mutate(
+    profile_label = paste0(
+      "Price=", price,
+      ", Meals=", meals,
+      ", ", delivery,
+      ", ", veg_share
+    )
+  )
+
+# Reorder labels by predicted utility for plotting
+profile_summary$profile_label <- factor(
+  profile_summary$profile_label,
+  levels = profile_summary$profile_label[order(profile_summary$avg_predicted_utility)]
+)
+
+# Bar plot
+ggplot(profile_summary, aes(
+  x = profile_label,
+  y = avg_predicted_utility,
+  fill = avg_predicted_utility
+)) +
+  geom_col() +
+  coord_flip() +   # horizontal bars
+  labs(
+    title = "Ranking of Subscription Profiles by Predicted Utility",
+    x = "Subscription Profile",
+    y = "Average Predicted Utility"
+  ) +
+  scale_fill_gradient(low = "#a8ddb5", high = "#43a2ca") +
+  theme_minimal(base_size = 13)
+
+
+```
+

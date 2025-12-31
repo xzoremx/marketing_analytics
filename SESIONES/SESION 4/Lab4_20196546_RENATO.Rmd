@@ -1,0 +1,356 @@
+---
+title: "Lab4"
+author: "Renato Huamani"
+date: "2025-09-10"
+output: html_document
+---
+
+## R Setup
+
+All necessary packages are installed.
+
+```{r}
+required_packages <- c(
+  "tidyverse",   # Data manipulation and visualization (includes ggplot2, dplyr, etc.)
+  "stargazer",   # Regression tables for LaTeX/HTML/text
+  "writexl",     # Export data frames to Excel
+  "readxl",      # Read Excel (.xls, .xlsx) files
+  "psych",       # Descriptive statistics
+  "car",         # Companion to Applied Regression (diagnostics, ANOVA, etc.)
+  "corrplot",    # Correlation matrix visualization
+  "sjPlot",      # Publication-ready regression tables & plots
+  "sjlabelled",  # Label handling for variables
+  "gridExtra",   # Arrange multiple ggplots
+  "ggpubr"       # Publication-ready ggplot2 extensions
+)
+
+# Install and load each package
+for (pkg in required_packages) {
+  if (!require(pkg, character.only = TRUE)) {
+    install.packages(pkg)
+  }
+  library(pkg, character.only = TRUE)
+}
+```
+
+## Task 1: Analyzing Price-Advertising Synergy Effects on Sales
+
+
+Loading data:
+
+```{r}
+df <- read.csv("df.Price_AdvSynergy.csv")
+head(df)
+
+```
+
+**1.1.1 Summary:**
+
+```{r}
+
+summary(df)
+
+str(df)
+
+table(df$AdvBudgetCategory)
+
+```
+
+Sales Averages by Advertising Category
+
+```{r}
+
+aggregate(Sales ~ AdvBudgetCategory, data=df, mean)
+
+
+```
+
+**1.1.2 Visualize**
+
+Sales vs Price:
+
+```{r}
+
+ggplot(df, aes(x = Price, y = Sales)) +
+  geom_point(alpha = 0.6, color = "steelblue") +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  labs(title = "Sales vs. Price",
+       x = "Price (€)",
+       y = "Sales (units sold)") +
+  theme_minimal()
+
+
+
+```
+
+There is a clear negative relationship as price increases sales consistently decrease. 
+This confirms that consumers are sensitive to price changes
+
+
+
+Sales distribution by Advertising Budget category:
+
+
+```{r}
+
+ggplot(df, aes(x = AdvBudgetCategory, y = Sales, fill = AdvBudgetCategory)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(title = "Sales Distribution by Advertising Budget Category",
+       x = "Advertising Budget Category",
+       y = "Sales (units sold)") +
+  theme_minimal()
+
+
+
+```
+Sales are higher with more advertising investment:
+
+          high: 23,157 average units
+          
+          medium: 22,652
+          
+          low: 21,093
+
+This shows that advertising significantly drives sales
+
+
+
+
+
+Scatterplot of Sales vs. Price, colored/faceted by AdvBudgetCategory: 
+
+
+```{r}
+
+ggplot(df, aes(x = Price, y = Sales, color = AdvBudgetCategory)) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(title = "Sales vs. Price by Advertising Budget Category",
+       x = "Price (€)",
+       y = "Sales (units sold)") +
+  theme_minimal()
+
+```
+The effect of price depends on the level of advertising:
+
+high: with a gentler slope -> customers tolerate high prices with more advertising.
+
+low: with a very steep slope -> high price sensitivity when there is little advertising.
+
+**1.1.3 Discuss patterns**
+
+Relationship of price to sales
+
+Price increases generate a clear decrease in sales so theres a strong negative price elasticity.
+
+
+Relationship of advertising to sales
+
+Higher advertising investment is associated with higher average sales validating the importance of the marketing budget
+
+
+Evidence of interaction
+
+There is a significant interaction between price and advertising
+
+  1.when the advertising budget is high the negative impact of price on sales is reduced.
+  
+  2.when the budget is low the drop in sales with the price increase is much more drastic.
+
+so the general conclusion is that advertising dampens price sensitivity.
+
+
+**1.2 Baseline Model (without interaction) **
+
+```{r}
+
+m_base <- lm(Sales ~ Price + AdvBudgetCategory, data = df)
+
+
+summary(m_base)
+
+
+```
+Which category s the reference?
+
+Its the high category
+
+
+Explain the meaning of the intercept, price coefficient, and category effects:
+
+Intercept (26991.69)> expected sales when price = 0 and AdvBudgetCategory = high. Although price = 0 is unrealistic, the intercept serves as a reference point.
+
+Price (–570.38)
+
+For every euro/dolar increase in price sales decrease by an average of 570 units holding the advertising level constant. Its highly significant (p < 2e-16).
+
+AdvBudgetCategoryLow (–2341.64)
+
+When the advertising budget is low sales are on average 2342 units lower than in the high category holding price constant.
+
+AdvBudgetCategoryMedium (–580.91)
+
+When the budget is medium sales are on average 581 units lower than in the high category holding price constant.
+
+
+Summarize model fit performance:
+
+R2 = 0.825 -> the model explains 82.5% of the variation in sales.
+
+Residual standard error 716.7 -> on average predictions deviate 717 units from actual sales.
+
+F-statistic (253.8, p < 2.2e-16) -> the model is highly significant.
+
+
+Conclusions:
+
+The price significantly reduces sales
+
+The high advertising category has the best sales results
+
+The difference between high and medium is small (581) but between high and low it is very large (2342).
+
+
+What assumption are we making about the effect of price across promotion levels?
+
+The no interaction model assumes that the effect of price is constant across all promotion levels which does not reflect reality.
+
+**1.3. Adding an Interaction Term **
+
+```{r}
+
+m_interaction <- lm(Sales ~ Price * AdvBudgetCategory, data = df)
+
+summary(m_interaction)
+
+anova(m_base, m_interaction)
+
+
+
+```
+Which specification better explains sales?
+
+The interaction model explains sales much better than the baseline because:
+
+1.higher R2 (91% vs 82%)
+
+2.lower residual error (505 vs 717)
+
+3.statistically significant improvement (p < 2.2e-16).
+
+so in general this last model provides richer managerial insight (advertising not only raises sales but also reduces price sensitivity)
+
+How do we interpret the price effect in the presence of interaction terms?
+
+In the presence of interaction terms the main effect of price is not a universal slope.
+It represents the effect for the reference group only and the interaction coefficients tell us how the slope changes for other groups
+
+
+What is the meaning of the interaction coefficients?
+
+Price:AdvBudgetCategoryLow (–574.23)
+
+This is how much more negative the price effect becomes when the budget is low instead of high.
+
+It tells us that in the low group each euro/dolar increase in price reduces sales by 574 units more compared to the high group.
+
+
+Price:AdvBudgetCategoryMedium (–239.56)
+
+This is how much more negative the price effect becomes when the budget is medium instead of high.
+
+It means the medium slope is 239 units steeper (more negative) than high.
+
+
+How does price sensitivity differ across Low, Medium, High advertising?
+
+High advertising: customers are least sensitive to price -> advertising cushions the effect of price hikes.
+
+Medium advertising: customers are moderately sensitive to price -> higher than high lower than low.
+
+Low advertising: customers are very sensitive to price -> small increases in price trigger large drops in sales.
+
+
+Actionable recommendations for managers:
+
+Investing in high quality advertising not only increases sales but also allows you to raise prices without losing as much volume (a more robust profit margin).
+
+Low quality advertising is risky if you want to charge a lot because customers quickly flee with each price increase
+
+Medium quality advertising offers a middle ground but still shows price vulnerability.
+
+
+## Task 2: Evaluating Diminishing Returns to Advertising
+
+**2.1 EDA:**
+
+```{r}
+
+ggplot(df, aes(x = AdvBudget, y = Sales)) +
+  geom_point(alpha = 0.6, color = "steelblue") +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, color = "red") +  
+  geom_smooth(method = "lm", formula = y ~ poly(x, 2, raw = TRUE), se = FALSE, color = "darkgreen") +  
+  labs(title = "Sales vs Advertising Budget",
+       x = "Advertising Budget (euro/dolar)",
+       y = "Sales (units)") +
+  theme_minimal()
+
+
+```
+Red line (linear): shows a positive but very simplified relationship -> sales steadily increase with advertising.
+
+Green line (quadratic): shows a clear curvature, initially each additional euro/dolar spent on advertising significantly increases sales after a certain point (70–80) the curve flattens and even declines (diminishing returns)
+
+so advertising spending is not infinite in its impact there is an optimal level beyond which spending more barely generates any profit
+	
+	
+	Pearson correlation:
+
+```{r}
+
+cor.test(df$AdvBudget, df$Sales)
+
+```
+	
+Correlation = 0.37 (p < 0.001)
+
+positive relationship but of moderate magnitude.
+
+Its statistically significant (theres evidence that more advertising is associated with more sales).
+
+Although the correlation is positive the value is not that high because the relationship is not perfectly linear, part of the variance is explained by the curved shape (captured by the quadratic model)
+
+**2.2. Baseline Linear Model**
+
+```{r}
+
+m_linear <- lm(Sales ~ AdvBudget, data = df)
+
+
+summary(m_linear)
+
+```
+Interpret the slope and intercept:
+
+intercept (21635.46): expected sales if the advertising budget were 0. its the baseline.
+
+slope (25.99): each additional euro/dolar invested in advertising is associated with an average increase of ~26 units sold.
+
+highly significant (p < 0.001).
+
+Evaluate model fit (R², adjusted R²):
+
+R2 = 0.137 -> only explains 13.7% of the variation in sales.
+
+Adjusted R2 = 0.132 -> almost the same confirming that the variable does contribute but does not explain much on its own.
+
+Residual standard error (1584) -> on average predictions differ by ~1600 units from actual sales.
+
+Limitations of the linear model:
+
+It assumes a strictly linear relationship (each dollar spent on advertising yields the same benefit)
+
+The linear model underestimates sales at low levels of advertising and overestimates at high levels (it fails to capture diminishing returns)
+
+
+

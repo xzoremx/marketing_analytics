@@ -1,0 +1,154 @@
+---
+title: "Lab11"
+author: "Renato Huamani"
+date: "2025-11-05"
+output: html_document
+---
+
+## Uploading data
+
+
+```{r}
+library(tidyverse)
+email_AB <- read_csv("email_AB.csv")
+glimpse(email_AB)   # sanity-check structure
+
+
+```
+
+## (2 points) Task 1. Randomisation check
+
+```{r}
+
+table(email_AB$variant)
+
+prop.table(table(email_AB$variant)) * 100
+
+
+```
+oneline verdict:
+randomisation OK (<3pp) — groups are balanced (A=49.85%, B=50.15%).
+
+## (4 points) Task 2. Exploratory data analysis
+
+
+```{r}
+
+library(dplyr)
+
+summary_table <- email_AB %>%
+  group_by(variant) %>%
+  summarise(
+    n_customers = n(),
+    n_upgrades = sum(upgraded == 1),
+    conversion_rate = mean(upgraded == 1),
+    avg_first_month_revenue = mean(first_month_revenue[upgraded == 1], na.rm = TRUE)
+  )
+
+summary_table
+
+
+```
+
+Group B shows:
+-an increase of approximately 2.7 percentage points in conversion rate (9.7% to 12.4%).
+-higher average revenue per converted user (62.6 vs. 55.8).
+
+option B is more effective at a descriptive level
+
+## (5 points) Task 3. Primary-metric lift: conversion rate
+
+
+
+```{r}
+
+table(email_AB$variant, email_AB$upgraded)
+
+successes <- c(580, 748)
+totals <- c(5982, 6018)
+
+test_result <- prop.test(x = successes, n = totals, correct = FALSE)
+
+test_result
+
+
+
+```
+the probability of conversion was higher in group B (+2.73pp)
+the confidence interval does not include 0 (difference is real)
+p-value < 0.001 -> so we reject H0 (equality of proportions).
+all of this shows a significant win: the personalized message and the 10% coupon helps with conversions
+
+##(5 points) Task 4. Secondary-metric test (first-month revenue among converters)
+
+```{r}
+library(dplyr)
+
+rev_data <- email_AB %>%
+  filter(upgraded == 1)
+
+t_res <- t.test(first_month_revenue ~ variant,
+                data = rev_data,
+                var.equal = FALSE)
+
+t_res
+
+
+```
+
+The average difference is 6.77 (62.57-55.80) in favor of group B and is highly significant (p<0.001).
+the confidence interval does not include 0 (difference is real)
+so converted users from group B generate higher monthly income (initially)
+
+```{r}
+pA <- 0.09695754
+pB <- 0.12429379
+meanA <- 55.80488
+meanB <- 62.57460
+incremental_revenue <- (pB * meanB - pA * meanA) * 1000
+incremental_revenue
+
+
+
+```
+option B significantly increases both conversion rate and average revenue (p<0.001) with an estimated s/2366.93 in incremental revenue pr 1000 emails sent (business win)
+
+## (2 points) Task 5. Conduct a power analysis
+
+```{r}
+
+library(pwr)
+
+p1 <- 0.10   
+p2 <- 0.12   
+h <- ES.h(p1, p2) 
+
+pwr.2p.test(h = h, power = 0.8, sig.level = 0.05)
+
+
+
+```
+
+3835 users per group to detect an effect of +2pp.
+
+
+
+```{r}
+
+p1_obs <- 0.09696
+p2_obs <- 0.12429
+h_obs <- ES.h(p1_obs, p2_obs)
+
+pwr.2p2n.test(h = h_obs, n1 = 5982, n2 = 6018, sig.level = 0.05)
+
+
+```
+For a effect of +2pp, 3835 users per group were needed for 80% power.
+with 6k users per group and a +2.7pp the test achieved 99.7% power.
+the experiment was well powered to overpowered
+
+## (2 points) Task 6. Recommendations
+
+adopt option B as the new welcome email and continue monitoring its longterm performance. (provides a increase in both early conversions (+2.7pp) and revenue +s/2367 per 1k emails)
+
+

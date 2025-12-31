@@ -1,0 +1,322 @@
+---
+title: "Lab3"
+author: "Renato Huamani"
+date: "2025-09-03"
+output: html_document
+---
+
+## R Setup
+
+Installing all packages that are necessary.
+
+```{r}
+required_packages <- c("tidyverse", "dplyr", "lubridate", "ggplot2", "scales", "stargazer", "lm.beta")
+
+# Install missing packages
+for (pkg in required_packages) {
+  if (!require(pkg, character.only = TRUE)) {
+    install.packages(pkg)
+    library(pkg, character.only = TRUE)
+  }
+}
+```
+## Loading data
+
+Loading BrewJoy dataset
+
+
+```{r}
+# Load tidyverse for read_csv
+library(tidyverse)
+
+# Read the BrewJoy dataset
+df <- read_csv("brewjoy_data.csv")
+
+# View the data
+df
+```
+
+Summary:
+
+```{r}
+glimpse(df)
+summary(df)
+```
+
+## Task 1   
+
+**1. Linear model (sales in levels)**
+
+
+```{r}
+m_lin <- lm(sales ~ price_own + price_competitor + price_complement, data = df)
+summary(m_lin)
+
+```
+To compare magnitudes standardized betas are used:
+
+```{r}
+library(lm.beta)
+m_lin_beta <- lm.beta(m_lin)
+summary(m_lin_beta)
+```
+The results confirm that Brewjoys own price is the main driver of sales (−4.1). 
+A price increase strongly reduces demand suggesting that customers are sensitive to Brewjoys price.
+
+The competitors price has a positive effect (their product is a substitute) and the complements price has a negative effect (their product is a complement). 
+
+This imply that Brewjoys strategy should focus on maintaining competitive prices taking advantage of rival price increases and strengthening its alliance with complementary products.
+
+
+
+**2. Log–log model (elasticities)**
+
+```{r}
+df <- df %>%
+  mutate(
+    log_sales            = log(sales),
+    log_price_own        = log(price_own),
+    log_price_competitor = log(price_competitor),
+    log_price_complement = log(price_complement)
+  )
+m_log <- lm(log_sales ~ log_price_own + log_price_competitor + log_price_complement, data = df)
+summary(m_log)
+
+```
+The log-log model reveals that Brewjoys demand is elastic (−1.67) suggesting that price reductions would increase revenue. 
+
+Competitors are clear substitutes (0.77) while complements have a negative effect (−0.46). 
+
+This model is better than the previous one because it gives constant and comparable elasticities between variables.
+
+
+**3. Models by region**
+
+```{r}
+library(dplyr)
+
+df <- df %>%
+  mutate(region = as.factor(region)) %>%        
+  droplevels()                                 
+
+levels(df$region)       
+count(df, region)       
+
+by_reg <- split(df, df$region)   
+
+mods_lin <- lapply(by_reg, function(d)
+  lm(sales ~ price_own + price_competitor + price_complement, data = d)
+)
+
+mods_log <- lapply(by_reg, function(d)
+  lm(log_sales ~ log_price_own + log_price_competitor + log_price_complement, data = d)
+)
+
+for (r in names(mods_lin)) {
+  cat("\n\n=== Región:", r, "===\n")
+  print(summary(mods_lin[[r]]))
+}
+for (r in names(mods_log)) {
+  cat("\n\n=== Región:", r, "===\n")
+  print(summary(mods_log[[r]]))
+}
+
+
+pick <- c("log_price_own","log_price_competitor","log_price_complement")
+
+get_elast <- function(m) {
+  co <- coef(m)
+  setNames(co[pick], c("E_own","E_competitor","E_complement"))
+}
+
+tab_elast <- do.call(rbind, lapply(mods_log, get_elast)) %>%
+  as.data.frame() %>%
+  mutate(region = rownames(.)) %>%
+  select(region, E_own, E_competitor, E_complement)
+
+tab_elast
+
+
+
+```
+
+**Questions to answer:**
+
+**Which region is most price-sensitive? What can be a reason for this pattern?**
+
+Rural: own elasticity => −1.85 the highest in absolute value.
+
+A possible reason is because in rural areas consumers have lower disposable income and compare prices more. 
+A small price increase has a strong impact on their purchasing decision.
+
+
+**How do results differ between levels vs. log–log models?**
+
+Level models: coefficients measure absolute change in sales units per $1 change in price
+
+Loglog models: coefficients are direct elasticities [ % change in sales per % change in price ] -> which is easier to compare across regions and variables.
+
+Both models have the same sign ( - for own,  + for competitor, - for complements) but the loglog model provides clearer and more comparable interpretations
+
+
+
+**Are the effects statistically significant?**
+
+Yep. In all regions and models the coefficients for own price, competitor price and complement price are highly significant (p < 0.001)
+
+This implies that all three prices have a significant effect on demand.
+
+
+**Which model would you use to make business recommendations — and why?**
+
+I would use the loglog model.
+
+Mainly because the coefficients are directly interpreted as elasticities, which are scalar and comparable across regions. Also are constant in proportional terms.
+
+Also because is more useful for simulating pricing scenarios (if I raise prices by 5%, sales will fall by 7% for example).
+
+The linear model is useful for predictions in absolute units but for business decisions and strategic pricing the loglog model is more practical.
+
+
+
+## Task 2  
+
+**1. Define current and discounted prices**
+
+```{r}
+price_current <- mean(df$price_own, na.rm = TRUE)    
+price_discounted <- 0.80 * price_current            
+
+```
+
+
+**2. Estimate the log–log pooled model**
+
+```{r}
+# --- Model 3 (pooled log–log) — ensure it exists or (re)fit it ---
+model3 <- lm(log_sales ~ log_price_own + log_price_competitor + log_price_complement, data = df)
+
+# Extract coefficients from Model 3
+coef_m3 <- coef(model3)
+b0 <- unname(coef_m3["(Intercept)"])
+b1 <- unname(coef_m3["log_price_own"])
+b2 <- unname(coef_m3["log_price_competitor"])
+b3 <- unname(coef_m3["log_price_complement"])
+
+# Baseline competitor & complement prices (you may change these for scenarios)
+p_comp_bar  <- mean(df$price_competitor, na.rm = TRUE)
+p_compl_bar <- mean(df$price_complement,  na.rm = TRUE)
+
+# General simulation function for quantity, revenue, and profit
+simulate_metrics <- function(price_own,
+                             price_comp  = p_comp_bar,
+                             price_compl = p_compl_bar,
+                             cost_unit   = 3.5) {
+
+  n <- max(length(price_own), length(price_comp), length(price_compl))
+  price_own  <- rep(price_own,  length.out = n)
+  price_comp <- rep(price_comp, length.out = n)
+  price_compl<- rep(price_compl,length.out = n)
+
+  # Predict log(Q) using log–log elasticities
+  log_q <- b0 + b1*log(price_own) + b2*log(price_comp) + b3*log(price_compl)
+
+  # Back-transform to Q and compute revenue & profit
+  quantity <- exp(log_q)
+  revenue  <- price_own * quantity
+  profit   <- (price_own - cost_unit) * quantity
+
+  dplyr::tibble(price_own, price_comp, price_compl, quantity, revenue, profit)
+}         
+
+```
+
+**3.Run simulations**
+
+```{r}
+baseline <- simulate_metrics(price_current)
+
+discounted <- simulate_metrics(price_discounted)
+
+baseline
+discounted
+          
+
+```
+**Questions to answer:**
+
+**Does the 20% discount increase or decrease total profit?**
+
+Profit decreased slightly (from 100 to 97.9) although revenue increased (165 -> 192).
+
+This means that the additional volume does not fully offset the lower contribution per unit.
+
+**Why might profit decrease even if sales volume goes up?**
+
+Because each unit is sold at a lower margin.
+
+The unit cost (3.46) remains the same so the additional revenue doesnt cover the loss in margin.
+
+**Under what conditions could a price discount be a good strategy?**
+
+If the elasticity were higher (for example −2/−3) the increase in quantity would be so large that profit would increase.
+
+This is also true if the objective were to gain market share or attract new customers even if the margin were reduced.
+
+
+**Should Brewjoy proceed with the 20% discount? Justify your recommendation based on your results.**
+
+No from a purely financial perspective (profit is down slightly).
+
+But if the goal is sales growth or market share it can be justified because quantity is up ~45% and revenue ~16%.
+
+## Task 3 
+
+In this task BrewJoy offers bundled pricing with creamers:
+
+
+```{r}
+price_current  <- mean(df$price_own,         na.rm = TRUE)
+P_comp_bar     <- mean(df$price_competitor,  na.rm = TRUE)
+P_compl_bar    <- mean(df$price_complement,  na.rm = TRUE)
+
+baseline <- simulate_metrics(price_own = price_current,
+                             price_comp = P_comp_bar,
+                             price_compl = P_compl_bar)
+
+compl_discounted <- 0.85 * P_compl_bar
+bundle <- simulate_metrics(price_own = price_current,
+                           price_comp = P_comp_bar,
+                           price_compl = compl_discounted)
+
+comp_t3 <- dplyr::bind_rows(
+  dplyr::mutate(baseline, scenario = "Baseline"),
+  dplyr::mutate(bundle,   scenario = "Bundle: -15% complement")
+) |>
+  dplyr::select(scenario, price_own, price_comp, price_compl, quantity, revenue, profit)
+
+comp_t3
+
+pct_change <- function(a, b) 100*(b - a)/a
+delta_Q   <- pct_change(baseline$quantity, bundle$quantity)
+delta_R   <- pct_change(baseline$revenue,  bundle$revenue)
+delta_PF  <- pct_change(baseline$profit,   bundle$profit)  # opcional
+
+delta_Q; delta_R; delta_PF
+ 
+
+```
+
+**Should BrewJoy promote bundles in markets with rising creamer prices?**
+
+Simulating a 15% discount on the complement price increases Brewjoys demand by 7.67%, while also raising revenue (165 -> 178) and profit (100 -> 108).
+
+This result demonstrate the importance of complements in driving core product demand -> lowering the price of creamers not only stimulates their own sales but also generates a measurable uplift in Brewjoy coffee consumption. **Complements act as a lever for overall category growth rather than an isolated product line.**
+
+Therefore we recommend that Brewjoy promote bundles in markets where creamer prices are rising as this strategy protects demand and improves profitability.
+
+
+
+
+
+

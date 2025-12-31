@@ -1,0 +1,332 @@
+---
+title: "Lab 9: Logistic Regression"
+author: "Renato Huamani, 20196546"
+date: "2025-10-22"
+output: html_document
+---
+
+## R Setup
+
+
+```{r}
+
+## Install and/or load all required R Packages
+
+if(!require("readxl")) {install.packages("readxl"); library("readxl")}
+if(!require("tidyverse")) {install.packages("tidyverse"); library("tidyverse")}
+if(!require("car")) {install.packages("car"); library("car")}
+if(!require("corrplot")) {install.packages("corrplot"); library("corrplot")}
+if(!require("ggpubr")) {install.packages("ggpubr"); library("ggpubr")}
+if(!require("blorr")) {install.packages("blorr"); library("blorr")}
+if(!require("caret")) {install.packages("caret"); library("caret")}
+if(!require("ROCR")) {install.packages("ROCR"); library("ROCR")}
+if(!require("pROC")) {install.packages("pROC"); library("pROC")}
+
+
+
+
+```
+
+## Loading the Data
+
+
+```{r}
+# Load required package
+library(readxl)
+
+# Load dataset
+df.DirectMail <- read_excel("DirectMail.xlsx")
+
+
+# Display first 10 rows
+head(df.DirectMail, 10)
+```
+
+Preview structure
+
+```{r}
+str(df.DirectMail)
+
+```
+## (3 points) Task 1: Exploratory Data Analysis
+
+**(1 point) Use the summary() function to generate descriptive statistics for all variables **
+
+```{r}
+summary(df.DirectMail)
+
+colSums(is.na(df.DirectMail))
+
+```
+There are no missing values.
+
+**(1 point) Report the proportion of customers who responded (RESP = 1) and who did not (RESP = 0). Is the class distribution balanced?**
+
+```{r}
+
+prop.table(table(df.DirectMail$RESP))
+
+table(df.DirectMail$RESP)
+
+
+```
+about 20.1% of customers responded to the campaign while 79.9% did not.
+
+The distribution is not balanced there is a majority of negative cases (no response).
+
+**(1 point) Compute the correlation matrix for all numeric variables (excluding ID). Use corrplot() to visualize the strength and direction of the relationships.Identify any variables with high correlations (above 0.7). Are there potential concerns about multicollinearity?**
+
+
+```{r}
+
+library(corrplot)
+
+num_vars <- df.DirectMail[, sapply(df.DirectMail, is.numeric)]
+num_vars <- num_vars[, !names(num_vars) %in% c("ID")]
+
+cor_matrix <- cor(num_vars)
+
+round(cor_matrix, 2)
+
+corrplot(cor_matrix, method = "color", type = "upper", 
+         tl.col = "black", tl.srt = 45, addCoef.col = "black")
+
+
+
+```
+MONEY, OMON, TMON, SMON -> present very high correlations (0.71–0.89).
+
+yes there are concerns about multicollinearity especially among the expenditure variables (MONEY, OMON, TMON, SMON).
+
+for the logistic regression model it is recommended to include only one of them.
+
+## (3 points) Task 2: Logistic Regression Modeling
+
+**(1 point) Full Model Estimation**
+
+```{r}
+
+model_full <- glm(RESP ~ . -ID -PHONE, 
+                  data = df.DirectMail, 
+                  family = binomial)
+
+
+summary(model_full)
+
+
+```
+**(1 point) Build a Reduced Model**
+
+
+
+```{r}
+
+# --- 1. Selection of significant variables (p < 0.05) ---
+model_reduced <- step(model_full, direction = "backward")
+
+# --- 2. Summary of the reduced model ---
+summary(model_reduced)
+
+# --- 3. Comparison between models ---
+AIC(model_full, model_reduced)
+
+
+
+```
+backward stepwise selection was used which iteratively eliminates variables with the highest pvalue
+until all the remaining variables are statistically significant
+
+**which variables were dropped?**
+
+CCARD, OMON, TMON
+
+
+**Comment on AIC for both models. Which model is better?**
+
+reduced model: lower AIC -> better balance between fit and simplicity.
+full model: contains all variables including no significant ones
+
+
+
+**(1 point) Check for Multicollinearity**
+
+```{r}
+
+
+vif_values <- vif(model_reduced)
+
+vif_values
+
+
+
+```
+
+the reduced model is stable and doesnt present multicollinearity problems
+
+## (6 points) Task 3: Interpreting Model Coefficients
+
+
+**(1 point) Compute odds ratios:**
+
+```{r}
+
+exp(cbind(OR = coef(model_reduced), confint(model_reduced)))
+
+
+```
+The most influential and positive predictors are: web, visit,promomail showing that digital engagement and visit frequency significantly drive customer response.
+
+% change in odds = (OR-1)x100
+
+web: 114.9% -> being an online shopper more than doubles (+114%) the likelihood of responding to the campaign compared to those who dont shop online
+
+visit: 4.7% -> each additional visit increases the odds of response by 4.7%.
+
+money: -0.04% -> the effect is practically zero.
+
+smon: 0.16% -> recent spending has a marginal positive effect (odds response)
+
+promomail: 8.1% -> a promotion sent increases the odds of response by 8% showing that greater exposure improves engagement to clients
+
+promoresp: -6.5% -> for each previous promotion responded to, the odds of a new response decrease by 6.5% (maybe saturation or overexposure)
+
+dbetween: -2.4% -> each additional day between visits reduces the odds of response by 2.4% (inactive customers)
+
+**(1 point) Assess variable importance:**
+
+```{r}
+
+library(caret)
+
+varImp(model_reduced)
+
+
+```
+
+most influential variable: DBETWEEN 
+the average time between visits is the key factor (inactivity)
+
+least influential variable: PROMORESP 
+but it provides historical information
+
+## (6 points) Task 4: Model Evaluation and Accuracy
+
+
+**(1 point) Assess Model Fit with Pseudo R²**
+
+```{r}
+
+library(blorr)
+
+blr_model_fit_stats(model_reduced)
+
+```
+MCFadden's R2: 0.236
+Count R2: 0.815
+Cragg-Uhler(Nagelkerke) R2: 0.332
+
+the reduced model has a reliable fit enough to predict which customers are most likely to respond to the campaign
+
+**(3 points) Evaluate Classification Accuracy at Cutoff = 0.5**
+
+```{r}
+
+library(blorr)
+
+blr_confusion_matrix(model_reduced, cutoff = 0.5)
+
+```
+Overall accuracy (hit rate) 81.5% 
+
+seems high but this is because the "didnt respond" class dominates the dataset
+
+Sensitivity (true positive rate) 23.6%
+
+is low meaning that the model fails to detect most responders (high false negatives)
+
+Specificity (true negative rate) 96%
+
+is high the model distinguishes no-responders very well
+
+
+**(1 point) Experiment with a Lower Cutoff (0.2)**
+
+```{r}
+
+library(blorr)
+
+blr_confusion_matrix(model_reduced, cutoff = 0.2)
+
+```
+
+How do false positives and true positives change?
+
+Specificity (true negative rate) 67%
+
+is lower, the model doesnt distinguish no-responders very well like it used to (more false positives)
+
+Sensitivity (true positive rate) 82%
+
+is high, meaning that the model detect most responders (high true positivies)
+
+
+What trade-off do you observe between accuracy and the ability to detect respondents?
+
+
+this trade off maximizes responder recovery and optimizes campaigns that seek to minimize opportunity losses like this one 
+
+
+**(1 point) Visualize ROC Curve and Calculate AUC**
+
+```{r}
+
+library(pROC)
+
+pred_probs <- predict(model_reduced, type = "response")
+
+roc_obj <- roc(df.DirectMail$RESP, pred_probs)
+
+plot(roc_obj, col = "blue", lwd = 3, main = "ROC Curve - Reduced Logistic Model")
+
+auc(roc_obj)
+
+```
+What does the AUC value tell you about model discrimination? Is the model good at ranking likely responders?
+
+with an AUC of 0.8277 the model exhibits excellent discrimination capability
+
+if we randomly select one customer who responded and one who didnt, there is an 82.77% chance that the model will rank higher to the customer who actually responded
+
+
+## (2 points) Task 5: Predictive Scenarios and What-If Analysis
+
+
+
+**(2 points) Interpret the difference in predictions**
+
+```{r}
+new.df <- data.frame(
+  WEB = c(0, 1),
+  VISIT = mean(df.DirectMail$VISIT),
+  MONEY = mean(df.DirectMail$MONEY),
+  SMON = mean(df.DirectMail$SMON),
+  PROMOMAIL = mean(df.DirectMail$PROMOMAIL),
+  PROMORESP = mean(df.DirectMail$PROMORESP),
+  DBETWEEN = 24
+)
+
+
+predict(model_reduced, newdata = new.df, type = "response")
+
+
+```
+
+(0.46 - 0.28 )/ 0.28 = 0.61928
+
+being an online shopper increases the chances of responding by 61.93% compared to an average customer whose offline
+
+
+
+
+
+

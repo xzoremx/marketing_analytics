@@ -1,0 +1,388 @@
+---
+title: "Lab12"
+author: "Renato Huamani"
+date: "2025-11-19"
+output: html_document
+---
+
+## R Steup
+
+```{r}
+required_packages <- c(
+  "tidyverse",   # data manipulation & plotting
+  "broom",       # tidy model outputs (if needed)
+  "conjoint",    # conjoint design utilities
+  "radiant"      # optional: design diagnostics (doe)
+)
+
+for (pkg in required_packages) {
+  if (!require(pkg, character.only = TRUE)) {
+    install.packages(pkg)
+  }
+  library(pkg, character.only = TRUE)
+}
+
+
+
+
+```
+
+## (5 points) Task 1. Experimental design diagnostics
+
+**(1 point) Using the attribute list above, compute how many profiles are in the full factorial design. Generate and display all combinations.**
+
+
+```{r}
+library(conjoint)
+
+full_design <- expand.grid(
+  price   = c(15, 19, 25),
+  live    = c(4, 8, 12),
+  replay  = c("24h", "7d"),
+  quality = c("HD", "4K")
+)
+
+nrow(full_design)   
+full_design         
+
+
+```
+
+**(1 point) What is the smallest orthogonal subset that the conjoint package can generate?**
+
+
+```{r}
+library(conjoint)
+
+possible_sizes <- 4:36
+successful_sizes <- c()
+
+for(i in possible_sizes){
+  try({
+    d <- caFactorialDesign(
+      data = full_design,
+      type = "orthogonal",
+      cards = i
+    )
+    successful_sizes <- c(successful_sizes, i)
+  }, silent = TRUE)
+}
+
+successful_sizes
+
+
+```
+theres no feasible orthogonal subset (due to the combination of levels(3x3x2x2))
+
+**(3 points) In the actual survey, each respondent rated 12 profiles. We want a 12-card fractional design that is reasonably D-efficient, balanced – each level appears equally often (or as close as possible), and close to orthogonal (check correlation).**
+
+
+```{r}
+set.seed(123)
+
+frac_design <- caFactorialDesign(
+  data  = full_design,
+  type  = "fractional",
+  cards = 12
+)
+
+frac_design
+cor(caEncodedDesign(frac_design))
+
+```
+**Review balance and orthogonality**
+
+```{r}
+# Frecuency
+table(frac_design$price)
+table(frac_design$live)
+table(frac_design$replay)
+table(frac_design$quality)
+
+# Cod + corr
+enc <- caEncodedDesign(frac_design)
+cor(enc)
+
+
+```
+
+3 attributes (live, replay, quality) are well balanced but price is unbalanced
+
+## (15 points) Task 2. Estimate consumer preferences
+
+```{r}
+library(tidyverse)
+
+# ------------------------------------------------------------------
+#  Read the conjoint data (900 respondents × 12 profiles = 10 800 rows)
+# ------------------------------------------------------------------
+conjoint <- read_csv("conjoint_ratings_streaming.csv",
+                     col_types = cols(.default = col_character())) %>% 
+
+  mutate(
+    ## respondent & profile IDs  ---------------------------
+    resp_id    = as.integer(resp_id),
+    profile_id = as.integer(profile_id),
+
+    ## attributes ------------------------------------------
+    Price   = as.numeric(Price),
+
+    Events  = factor(Events,
+                     levels  = c("4 events", "8 events", "12 events")),
+
+    Replay  = factor(Replay,  levels = c("24h", "7d")),
+    Quality = factor(Quality, levels = c("HD",  "4K")),
+
+    ## rating ----------------------------------------------
+    rating  = as.integer(rating)
+  )
+
+glimpse(conjoint)        # check the structure
+
+```
+**(3 points) 2.1 Fit the pooled utility (OLS) model**
+
+```{r}
+model_pooled <- lm(
+  rating ~ Price + Events + Replay + Quality,
+  data = conjoint
+)
+
+summary(model_pooled)
+
+
+```
+multiple R2=0.3305
+adjusted R2=0.3302
+the model explains 33% of the variation in consumer ratings.
+
+Price=-0.101307
+negative coeff.: if price increases ratings decrease.
+
+Events8 events=0.667696
+Events12 events=1.189101
+<baseline:4 events>
+
+boths leves increase preference (more events=higher perceived value)
+
+Replay7d=0.823889 
+7day replay window over the 24h baseline
+
+Quality4K=1.045000
+increases ratings over the HD baseline
+
+
+Pr(>|t|)<2e-16 ***
+all attributes statistically significant predictors of ratings
+
+**(3 points) 2.2. Compute part-worth utilities**
+
+```{r}
+
+#Extract the model coefficients
+coefs <- coef(model_pooled)
+
+
+### EVENTS
+
+
+events_raw <- c(
+  "4 events"  = 0,
+  "8 events"  = coefs["Events8 events"],
+  "12 events" = coefs["Events12 events"]
+)
+
+events_pw <- events_raw - mean(events_raw)
+
+
+
+### REPLAY
+
+
+replay_raw <- c(
+  "24h" = 0,
+  "7d"  = coefs["Replay7d"]
+)
+
+replay_pw <- replay_raw - mean(replay_raw)
+
+
+
+### QUALITY
+
+
+quality_raw <- c(
+  "HD" = 0,
+  "4K" = coefs["Quality4K"]
+)
+
+quality_pw <- quality_raw - mean(quality_raw)
+
+
+### PRICE (linear)
+
+beta_price <- coefs["Price"]
+price_levels <- c(15, 19, 25)
+
+# raw utilities
+price_raw <- beta_price * price_levels
+names(price_raw) <- c("15 soles", "19 soles", "25 soles")
+
+# mean-centered
+price_pw <- price_raw - mean(price_raw)
+
+
+### print results
+
+cat("\n=== Part-Worth Utilities (Mean-Centered) ===\n")
+
+cat("\nEvents:\n")
+print(round(events_pw, 4))
+
+cat("\nReplay:\n")
+print(round(replay_pw, 4))
+
+cat("\nQuality:\n")
+print(round(quality_pw, 4))
+
+cat("\nPrice:\n")
+print(round(price_pw, 4))
+
+
+### Combined table
+
+partworth_table <- data.frame(
+  Attribute = c(
+    rep("Events", 3),
+    rep("Replay", 2),
+    rep("Quality", 2),
+    rep("Price", 3)
+  ),
+  Level = c(
+    names(events_pw),
+    names(replay_pw),
+    names(quality_pw),
+    names(price_pw)
+  ),
+  PartWorth = round(c(
+    events_pw,
+    replay_pw,
+    quality_pw,
+    price_pw
+  ), 4)
+)
+
+cat("\n\n=== Final Part-Worth Table ===\n")
+print(partworth_table)
+
+
+```
+
+consumers prefer the bundle that includes 12 events per month,7d replay,4K and the lowest price.
+less preferred:4 events per month,24h replay, HD and price of 25 soles
+
+**(3 points) 2.3. Attribute importance (RAI)**
+
+```{r}
+events_pw  <- c(`4 events` = -0.6189, `8 events` = 0.0488, `12 events` = 0.5702)
+replay_pw  <- c(`24h` = -0.4119, `7d` = 0.4119)
+quality_pw <- c(HD = -0.5225, `4K` = 0.5225)
+
+beta_price    <- coef(model_pooled)["Price"]
+price_levels  <- c(15, 19, 25)
+range_price   <- abs(beta_price) * (max(price_levels) - min(price_levels))
+
+range_events  <- max(events_pw)  - min(events_pw)
+range_replay  <- max(replay_pw)  - min(replay_pw)
+range_quality <- max(quality_pw) - min(quality_pw)
+
+ranges <- c(
+  Price   = range_price,
+  Events  = range_events,
+  Replay  = range_replay,
+  Quality = range_quality
+)
+
+total_range <- sum(ranges)
+RAI <- 100 * ranges / total_range
+round(RAI, 1)
+
+
+```
+the most important factor is events [more continuous sports content for the user] (29%), then video quality (25.7%) then price (24.9%), and replay [convenience due to different time zones] (20.2%) .
+
+
+**(3 points) 2.4. Willingness-to-pay (WTP) estimates**
+
+```{r}
+
+beta_price <- coef(model_pooled)["Price"]
+
+wtp_events8  <- -coef(model_pooled)["Events8 events"]   / beta_price
+wtp_events12 <- -coef(model_pooled)["Events12 events"]  / beta_price
+wtp_replay7d <- -coef(model_pooled)["Replay7d"]         / beta_price
+wtp_quality4K<- -coef(model_pooled)["Quality4K"]        / beta_price
+
+round(c(
+  `8 events vs 4 events`  = wtp_events8,
+  `12 events vs 4 events` = wtp_events12,
+  `7d vs 24h replay`      = wtp_replay7d,
+  `4K vs HD`              = wtp_quality4K
+), 2)
+
+
+```
+customers are willing to pay the most money for two main things: 
+more events to watch (S/11.74 more per month for 12 events instead of 4) and better video quality (S/10.32 more for 4K insted of HD). 
+they also value the 7day replay feature (S/8.13 more for 7day insted of 4hours) because it allows them to watch games later. 
+
+moving from 4 to 8 events generates a good WTP (S/6.59)
+
+**(3 points) 2.5. Managerial Recommendations**
+
+the best option is to launch a premium sportmax plan for S/ 25 per month. 
+
+this plan includes 12 events per month, 7day replay, and 4K video quality. 
+
+this setup is perfect because it matches what customers want most and fits the price they are willing to pay. its the best way to start the sportmax service.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
